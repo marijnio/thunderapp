@@ -18,7 +18,6 @@ const initialState = {
   groupSuggestions: [],
   memes: [],
   timetable: null,
-  recap: null,
   latestEventId: null,
   pendingQueueCount: 0,
   isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,

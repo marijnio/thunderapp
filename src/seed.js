@@ -70,7 +70,7 @@ export const FRIDAY_ORDER_SLOTS = [
   },
   {
     stage: 'ORDER',
-    artist: 'THUNDERDOME SHOW',
+    artist: '???',
     startTime: '02:00',
     endTime: '02:30',
     startOffsetMin: 360,
@@ -224,7 +224,7 @@ export function seedDatabase(db, config) {
   } else {
     const hasShowSlot = db
       .prepare(
-        'SELECT id FROM timetable_slots WHERE start_offset_min = 360 AND end_offset_min = 390'
+        'SELECT id, artist FROM timetable_slots WHERE start_offset_min = 360 AND end_offset_min = 390'
       )
       .get();
     if (!hasShowSlot) {
@@ -235,10 +235,15 @@ export function seedDatabase(db, config) {
         db.prepare(
           `INSERT INTO timetable_slots
            (stage, artist, start_time, end_time, start_offset_min, end_offset_min, sort_order)
-           VALUES ('ORDER', 'THUNDERDOME SHOW', '02:00', '02:30', 360, 390, 8)`
+           VALUES ('ORDER', '???', '02:00', '02:30', 360, 390, 8)`
         ).run();
       });
       tx();
+    } else if (hasShowSlot.artist === 'THUNDERDOME SHOW') {
+      db.prepare('UPDATE timetable_slots SET artist = ? WHERE id = ?').run(
+        '???',
+        hasShowSlot.id
+      );
     }
   }
 

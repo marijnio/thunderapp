@@ -73,7 +73,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
           labels: |
             org.opencontainers.image.title=Thunderapp
-            org.opencontainers.image.description=15 tracks. Zero mercy. Self-hosted hardcore rave track bingo for Thunderdome.
+            org.opencontainers.image.description=Self-hosted hardcore rave track bingo for Thunderdome.
 
       - name: Build and push image
         uses: docker/build-push-action@v6

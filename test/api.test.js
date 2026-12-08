@@ -214,7 +214,7 @@ test('health, env seeding, users.json seeding, and meme Synology filtering', asy
   }
 });
 
-test('full game flow: 15-track draft, shared picks, lock, idempotent played, polling, timetable, recap, and admin overrides', async () => {
+test('full game flow: 15-track draft, shared picks, lock, idempotent played, polling, timetable, floorplan, and admin overrides', async () => {
   const srv = await bootServer();
   try {
     const admin = createHttpClient(srv.baseUrl);
@@ -359,7 +359,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(inspectSander.json.player.score, 1);
     assert.equal(inspectSander.json.tracks.length, 15);
 
-    // Timetable returns 14 ORDER slots (including 02:00-02:30 Thunderdome Show) with matched group picks
+    // Timetable returns 14 ORDER slots (including 02:00-02:30 ??? mystery slot) with matched group picks
     const tt = await p2.get('/api/timetable');
     assert.equal(tt.status, 200);
     assert.equal(tt.json.slots.length, 14);
@@ -376,7 +376,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(promoSlot.startOffsetMin, 245);
     assert.equal(promoSlot.matchingPicks.length, 1);
 
-    const showSlot = tt.json.slots.find((s) => s.artist === 'THUNDERDOME SHOW');
+    const showSlot = tt.json.slots.find((s) => s.artist === '???');
     assert.ok(showSlot);
     assert.equal(showSlot.startTime, '02:00');
     assert.equal(showSlot.endTime, '02:30');
@@ -385,19 +385,13 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(showSlot.isShow, true);
     assert.equal(showSlot.matchingPicks.length, 0);
 
-    // Recap: Sander is sole winner with 1, Promo track is in Unplayed Tracks
+    // Recap endpoint removed; floorplan asset is served
     const recap = await p2.get('/api/recap');
-    assert.equal(recap.status, 200);
-    assert.equal(recap.json.winners.length, 1);
-    assert.equal(recap.json.winners[0].username, 'Sander');
-    assert.equal(recap.json.topScore, 1);
-    assert.ok(
-      recap.json.unplayedTracks.some(
-        (u) => u.artist === 'Promo' && u.title === 'Phreak Ya Speaka'
-      )
-    );
-    assert.match(recap.json.shareText, /THUNDERAPP — NIGHT RECAP/);
-    assert.match(recap.json.shareText, /WINNER: Sander \(1\/15\)/);
+    assert.equal(recap.status, 404);
+
+    const floorplanRes = await fetch(`${srv.baseUrl}/img/floorplan.png`);
+    assert.equal(floorplanRes.status, 200);
+    assert.match(floorplanRes.headers.get('content-type') || '', /image\/png/);
 
     // Admin overrides Sander's PLAYED back to unplayed
     const undoRes = await admin.put(

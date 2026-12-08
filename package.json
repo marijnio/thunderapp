@@ -1,7 +1,7 @@
 {
   "name": "thunderapp",
   "version": "1.0.0",
-  "description": "Thunderapp — 15 tracks. Zero mercy. Self-hosted hardcore rave track bingo for Thunderdome.",
+  "description": "Thunderapp — Self-hosted hardcore rave track bingo for Thunderdome.",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

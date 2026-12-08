@@ -103,8 +103,8 @@ function openSlotPicksModal(slot) {
           slot.isShow
             ? `
           <div class="empty-state" style="border-color:var(--yellow);">
-            <div class="empty-state-title" style="color:var(--yellow);">⚡ THUNDERDOME SHOW</div>
-            <p style="margin:0;">Special mainstage Thunderdome production show between 02:00 and 02:30.</p>
+            <div class="empty-state-title" style="color:var(--yellow);">???</div>
+            <p style="margin:0;">Mystery slot between 02:00 and 02:30 — to be revealed.</p>
           </div>
         `
             : picks.length === 0
@@ -350,9 +350,7 @@ function drawTimetable(container, data) {
                       ? `<span class="badge badge-dark" style="font-size:10px;padding:2px 6px;">DONE</span>`
                       : status === 'live'
                         ? `<span class="badge badge-yellow" style="font-size:10px;padding:2px 6px;">LIVE · ${minsLeft}M LEFT</span>`
-                        : slot.isShow
-                          ? `<span class="badge badge-yellow-outline" style="font-size:10px;padding:2px 6px;">⚡ SHOW</span>`
-                          : ''
+                        : ''
                   }
                   ${
                     picksCount > 0

@@ -249,6 +249,13 @@ a {
   font-weight: 600;
 }
 
+.page-description {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #c8c8d0;
+}
+
 /* ---------- Official Segmented Toggle (FRIDAY / SATURDAY style) ---------- */
 .segmented-toggle {
   display: grid;
@@ -429,16 +436,6 @@ a {
   color: var(--text);
 }
 
-.login-subtitle {
-  margin: 10px 0 0;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--yellow);
-  font-weight: 700;
-}
-
 .form-card {
   background: var(--surface-1);
   border: 1px solid var(--border);
@@ -532,7 +529,7 @@ a {
   transition: width 0.25s ease;
 }
 
-/* ---------- Track Cards (Draft + Live Rave Mode) ---------- */
+/* ---------- Track Cards (Draft + Game) ---------- */
 .track-list {
   display: flex;
   flex-direction: column;
@@ -564,26 +561,18 @@ a {
   -webkit-user-select: none;
   touch-action: pan-y;
   cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.track-card--rave:not(.track-card--played):active {
+  border-color: var(--yellow);
+  background: var(--surface-2);
 }
 
 .track-card--played {
   border-color: var(--yellow);
   border-left: 6px solid var(--yellow);
   background: #171608;
-}
-
-.hold-progress {
-  position: absolute;
-  inset: 0;
-  width: 0%;
-  background: rgba(245, 230, 0, 0.28);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.track-card--holding .hold-progress {
-  width: 100%;
-  transition: width 500ms linear;
 }
 
 .track-card-inner {
@@ -669,19 +658,6 @@ a {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.hold-instruction {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.hold-instruction--active {
-  color: var(--yellow);
-  font-weight: 700;
 }
 
 .played-stamp {
@@ -979,62 +955,97 @@ a {
   letter-spacing: 0.02em;
 }
 
-/* ---------- Recap ---------- */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.stat-tile {
-  background: var(--surface-1);
+/* ---------- Floorplan Map Viewer ---------- */
+.floorplan-viewport {
+  position: relative;
+  width: 100%;
+  height: calc(100dvh - 230px);
+  min-height: 360px;
+  max-height: 760px;
+  background: #141414;
   border: 1px solid var(--border);
-  padding: 12px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.stat-value {
-  font-family: var(--font-mono);
-  font-size: 28px;
-  font-weight: 700;
+.floorplan-viewport--pannable {
+  cursor: grab;
+}
+
+.floorplan-viewport--dragging {
+  cursor: grabbing;
+}
+
+.floorplan-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.floorplan-stage--animate {
+  transition: transform 0.18s ease-out;
+}
+
+.floorplan-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.floorplan-controls {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.floorplan-ctrl-btn {
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  background: rgba(0, 0, 0, 0.88);
+  border: 1px solid var(--yellow);
   color: var(--yellow);
-  line-height: 1.1;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.stat-label {
+.floorplan-ctrl-btn--wide {
   font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 15px;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin-top: 4px;
 }
 
-.winner-card {
-  background: #171607;
-  border: 2px solid var(--yellow);
-  padding: 18px;
-  margin-bottom: 14px;
-  text-align: center;
+.floorplan-ctrl-btn:active:not(:disabled) {
+  background: var(--yellow);
+  color: #000000;
 }
 
-.winner-kicker {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--yellow);
-  font-weight: 700;
-}
-
-.winner-names {
-  font-family: var(--font-display);
-  font-size: 38px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: 6px 0 4px;
+.floorplan-ctrl-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .section-heading {

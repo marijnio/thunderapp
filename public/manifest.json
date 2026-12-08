@@ -1,7 +1,7 @@
 {
   "name": "THUNDERAPP",
   "short_name": "THUNDERAPP",
-  "description": "15 tracks. Zero mercy.",
+  "description": "Hardcore rave track bingo for Thunderdome.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

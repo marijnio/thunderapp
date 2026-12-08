@@ -169,7 +169,7 @@ export async function renderAdmin(container, { refreshState }) {
         <div>
           <div class="settings-band-title">LOCK TRACK EDITING</div>
           <div class="settings-band-desc">
-            Freezes player drafts and forces Live Rave Mode for everyone.
+            Freezes player drafts and forces Game mode for everyone.
           </div>
         </div>
         <label class="td-switch" aria-label="Lock track editing">
@@ -346,7 +346,7 @@ export async function renderAdmin(container, { refreshState }) {
         trackMode: locked ? 'rave' : store.state.trackMode,
       });
       await refreshState();
-      showToastNotice(locked ? 'DRAFT LOCKED — RAVE MODE ACTIVE' : 'DRAFT UNLOCKED');
+      showToastNotice(locked ? 'DRAFT LOCKED — GAME MODE ACTIVE' : 'DRAFT UNLOCKED');
     } catch (err) {
       e.target.checked = !locked;
       alert(err.message || 'Could not update draft lock');

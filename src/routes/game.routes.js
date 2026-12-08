@@ -191,7 +191,9 @@ export function createGameRouter(db, config, { requireAuth }) {
 
     const groupedTracks = Array.from(grouped.values());
     const enrichedSlots = slots.map((slot) => {
-      const isShow = slot.artist === 'THUNDERDOME SHOW';
+      const isShow =
+        slot.artist === '???' ||
+        (slot.startOffsetMin === 360 && slot.endOffsetMin === 390);
       const matchingPicks = isShow
         ? []
         : groupedTracks
@@ -222,136 +224,6 @@ export function createGameRouter(db, config, { requireAuth }) {
       serverTime: new Date().toISOString(),
       totalMinutes: 660,
       slots: enrichedSlots,
-    });
-  });
-
-  router.get('/recap', (req, res) => {
-    const standings = buildLeaderboard(db);
-    const topScore = standings.length > 0 ? standings[0].score : 0;
-    const winners =
-      topScore > 0 ? standings.filter((s) => s.score === topScore) : [];
-
-    const allRows = db
-      .prepare(
-        `SELECT t.track_key AS trackKey, t.artist, t.title, t.listen_url AS listenUrl, t.played, u.username
-         FROM tracks t
-         JOIN users u ON u.id = t.user_id
-         ORDER BY t.artist COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC`
-      )
-      .all();
-
-    const totalPicks = allRows.length;
-    const totalPlayed = allRows.filter((r) => r.played === 1).length;
-    const groupHitRatePct =
-      totalPicks > 0 ? Math.round((totalPlayed / totalPicks) * 100) : 0;
-
-    const grouped = new Map();
-    for (const row of allRows) {
-      let item = grouped.get(row.trackKey);
-      if (!item) {
-        item = {
-          trackKey: row.trackKey,
-          artist: row.artist,
-          title: row.title,
-          listenUrl: row.listenUrl || '',
-          pickedBy: [],
-          playedBy: [],
-        };
-        grouped.set(row.trackKey, item);
-      } else if (!item.listenUrl && row.listenUrl) {
-        item.listenUrl = row.listenUrl;
-      }
-      if (!item.pickedBy.includes(row.username)) {
-        item.pickedBy.push(row.username);
-      }
-      if (row.played === 1 && !item.playedBy.includes(row.username)) {
-        item.playedBy.push(row.username);
-      }
-    }
-
-    const uniqueList = Array.from(grouped.values());
-    const uniqueTracksPicked = uniqueList.length;
-    const uniqueTracksPlayed = uniqueList.filter(
-      (t) => t.playedBy.length > 0
-    ).length;
-    const uniqueHitRatePct =
-      uniqueTracksPicked > 0
-        ? Math.round((uniqueTracksPlayed / uniqueTracksPicked) * 100)
-        : 0;
-
-    const popularHits = uniqueList
-      .filter((t) => t.pickedBy.length >= 2 && t.playedBy.length >= 1)
-      .sort(
-        (a, b) =>
-          b.playedBy.length - a.playedBy.length ||
-          b.pickedBy.length - a.pickedBy.length ||
-          a.artist.localeCompare(b.artist)
-      );
-
-    const unplayedTracks = uniqueList
-      .filter((t) => t.playedBy.length === 0)
-      .sort(
-        (a, b) =>
-          b.pickedBy.length - a.pickedBy.length ||
-          a.artist.localeCompare(b.artist) ||
-          a.title.localeCompare(b.title)
-      );
-
-    const lines = [
-      '⚡ THUNDERAPP — NIGHT RECAP ⚡',
-      '15 tracks. Zero mercy.',
-      '',
-    ];
-
-    if (winners.length === 1) {
-      lines.push(
-        `🏆 WINNER: ${winners[0].username} (${winners[0].score}/15)`
-      );
-    } else if (winners.length > 1) {
-      lines.push(
-        `🏆 TIE WINNERS: ${winners.map((w) => w.username).join(' & ')} (${topScore}/15)`
-      );
-    } else {
-      lines.push('🏆 WINNER: No tracks confirmed yet');
-    }
-
-    lines.push(
-      `🎯 GROUP HIT RATE: ${groupHitRatePct}% (${totalPlayed}/${totalPicks} picks played)`
-    );
-    lines.push('');
-    lines.push('📊 FINAL STANDINGS');
-    for (const player of standings) {
-      lines.push(
-        `#${player.rank} ${player.username} — ${player.score}/${player.maxTracks} (${player.totalTracks} picked)`
-      );
-    }
-
-    if (unplayedTracks.length > 0) {
-      lines.push('');
-      lines.push(`💀 UNPLAYED TRACKS (${unplayedTracks.length})`);
-      for (const track of unplayedTracks) {
-        lines.push(
-          `• ${track.artist} — ${track.title} (picked by ${track.pickedBy.join(', ')})`
-        );
-      }
-    }
-
-    return res.json({
-      winners,
-      topScore,
-      standings,
-      stats: {
-        totalPlayers: standings.length,
-        totalPicks,
-        totalPlayed,
-        groupHitRatePct,
-        uniqueTracksPicked,
-        uniqueTracksPlayed,
-        uniqueHitRatePct,
-      },
-      popularHits,
-      unplayedTracks,
-      shareText: lines.join('\n'),
     });
   });
 

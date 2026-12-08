@@ -7,7 +7,6 @@ export function renderLogin(container, { onLoginSuccess }) {
       <div class="login-hero">
         <img src="/img/td-logo.png" alt="Thunderdome Wizard" class="login-logo" />
         <h1 class="login-title">THUNDERAPP</h1>
-        <p class="login-subtitle">15 tracks. Zero mercy.</p>
       </div>
 
       <form id="login-form" class="form-card" novalidate>

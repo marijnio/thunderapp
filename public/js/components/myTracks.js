@@ -258,8 +258,60 @@ function openDeleteConfirmModal(track, onDeleted) {
   });
 }
 
+function openConfirmPlayedModal(track, { onConfirm }) {
+  const root = document.getElementById('inspect-modal-root');
+  if (!root) return;
+
+  let keyHandler = null;
+  const close = () => {
+    if (keyHandler) {
+      document.removeEventListener('keydown', keyHandler);
+      keyHandler = null;
+    }
+    root.innerHTML = '';
+  };
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="confirm-played-backdrop">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="confirm-played-title">
+        <div class="modal-header">
+          <h3 class="modal-title" id="confirm-played-title" style="color:var(--yellow);">TRACK PLAYED?</h3>
+          <button id="confirm-played-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
+        </div>
+        <div class="track-card" style="padding:12px 14px;margin-bottom:14px;">
+          <div class="track-artist" style="font-size:20px;">${escapeHtml(track.artist)}</div>
+          <div class="track-title">${escapeHtml(track.title)}</div>
+        </div>
+        <p style="margin:0 0 16px;font-size:15px;line-height:1.45;">
+          Press yes to confirm you heard this song being played live just now.
+        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button id="confirm-played-no" type="button" class="btn btn-dark">NO</button>
+          <button id="confirm-played-yes" type="button" class="btn btn-yellow">YES</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  root.querySelector('#confirm-played-close')?.addEventListener('click', close);
+  root.querySelector('#confirm-played-no')?.addEventListener('click', close);
+  root.querySelector('#confirm-played-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'confirm-played-backdrop') close();
+  });
+  root.querySelector('#confirm-played-yes')?.addEventListener('click', () => {
+    close();
+    onConfirm();
+  });
+
+  keyHandler = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', keyHandler);
+}
+
 function triggerMarkPlayed(track, { onSyncNeeded }) {
-  if (track.played) return;
+  const latest = store.state.myTracks.find((t) => t.id === track.id);
+  if (!latest || latest.played) return;
   const clientEventId = generateUuid();
   const playedAt = new Date().toISOString();
 
@@ -338,11 +390,15 @@ export function renderMyTracks(container, { refreshState }) {
         ? Math.min(100, Math.round((playedCount / totalCount) * 100))
         : 0;
 
+  const modeDescription =
+    effectiveMode === 'draft'
+      ? `Pick up to ${maxTracks} tracks you expect to hear at Thunderdome. When the event starts, switch to Game and tap a track whenever you hear it played live to score a point.`
+      : 'Hear one of your tracks being played live? Tap it below and confirm to score a point.';
+
   container.innerHTML = `
     <div class="page-title-row">
       <div>
         <h1 class="page-title">MY TRACKS</h1>
-        <p class="page-subtitle">15 tracks. Zero mercy.</p>
       </div>
       ${
         draftLocked
@@ -350,6 +406,7 @@ export function renderMyTracks(container, { refreshState }) {
           : ''
       }
     </div>
+    <p class="page-description">${escapeHtml(modeDescription)}</p>
 
     <div class="segmented-toggle" role="tablist" aria-label="Track view mode">
       <button
@@ -365,7 +422,7 @@ export function renderMyTracks(container, { refreshState }) {
         type="button"
         class="segmented-btn ${effectiveMode === 'rave' ? 'active' : ''}"
       >
-        ⚡ RAVE MODE
+        ⚡ GAME
       </button>
     </div>
 
@@ -469,7 +526,7 @@ export function renderMyTracks(container, { refreshState }) {
       }
     `
         : `
-      <div class="segmented-toggle" style="margin-bottom:12px;" role="tablist" aria-label="Rave track filter">
+      <div class="segmented-toggle" style="margin-bottom:12px;" role="tablist" aria-label="Game track filter">
         <button type="button" class="segmented-btn ${raveFilter === 'all' ? 'active' : ''}" data-rave-filter="all">
           ALL (${totalCount})
         </button>
@@ -489,7 +546,7 @@ export function renderMyTracks(container, { refreshState }) {
             ${totalCount === 0 ? 'NO TRACKS DRAFTED' : raveFilter === 'left' ? 'ALL TRACKS PLAYED! 🔥' : 'NO PLAYED TRACKS YET'}
           </div>
           <p style="margin:0;">
-            ${totalCount === 0 ? 'Switch to DRAFT mode before lock to add your 15 tracks.' : 'Hold any track card for 0.5s when the DJ drops it.'}
+            ${totalCount === 0 ? 'Switch to DRAFT mode before lock to add your 15 tracks.' : 'Tap any track card when you hear it live and confirm to score.'}
           </p>
         </div>
       `
@@ -505,9 +562,8 @@ export function renderMyTracks(container, { refreshState }) {
                 data-rave-card="${track.id}"
                 tabindex="${track.played ? '-1' : '0'}"
                 role="button"
-                aria-label="${escapeHtml(track.artist)} ${escapeHtml(track.title)}${track.played ? ' (already played)' : ' (press and hold to mark played)'}"
+                aria-label="${escapeHtml(track.artist)} ${escapeHtml(track.title)}${track.played ? ' (already played)' : ' (tap to confirm played)'}"
               >
-                <div class="hold-progress"></div>
                 <div class="track-card-inner">
                   <div class="track-main">
                     <div style="min-width:0;">
@@ -517,31 +573,26 @@ export function renderMyTracks(container, { refreshState }) {
                     ${
                       track.played
                         ? `<span class="played-stamp">PLAYED +1</span>`
-                        : `<span class="badge badge-yellow-outline">HOLD 0.5S</span>`
+                        : `<span class="badge badge-yellow-outline">TAP TO SCORE</span>`
                     }
                   </div>
                   <div class="track-meta-row">
                     <button
                       type="button"
                       class="badge ${track.pickedByCount > 1 ? 'badge-yellow' : 'badge-dark'}"
-                      data-no-hold
+                      data-no-card-click
                       data-show-pickers="${track.id}"
                     >
                       PICKED BY ${track.pickedByCount}
                     </button>
                     ${
                       safeUrl
-                        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline" data-no-hold>▶ LISTEN ↗</a>`
+                        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline" data-no-card-click>▶ LISTEN ↗</a>`
                         : ''
                     }
                     ${
                       isQueued
                         ? `<span class="badge badge-danger">SYNC QUEUED</span>`
-                        : ''
-                    }
-                    ${
-                      !track.played
-                        ? `<span class="hold-instruction" data-hold-hint="${track.id}">HOLD TO CONFIRM</span>`
                         : ''
                     }
                   </div>
@@ -601,81 +652,28 @@ export function renderMyTracks(container, { refreshState }) {
     });
   });
 
-  // Scroll-safe 500ms press-and-hold on Rave Mode cards
+  // Tap-to-confirm modal on Game cards
   container.querySelectorAll('[data-rave-card]').forEach((card) => {
     const id = Number(card.dataset.raveCard);
     const track = myTracks.find((t) => t.id === id);
     if (!track || track.played) return;
 
-    let holdTimer = null;
-    let startX = 0;
-    let startY = 0;
-    let completed = false;
-    const hint = card.querySelector(`[data-hold-hint="${id}"]`);
-
-    const cancelHold = (showShortTapHint = false) => {
-      if (holdTimer) {
-        clearTimeout(holdTimer);
-        holdTimer = null;
-      }
-      card.classList.remove('track-card--holding');
-      if (showShortTapHint && hint && !completed) {
-        hint.textContent = 'KEEP HOLDING 0.5S!';
-        hint.classList.add('hold-instruction--active');
-        setTimeout(() => {
-          if (hint.isConnected) {
-            hint.textContent = 'HOLD TO CONFIRM';
-            hint.classList.remove('hold-instruction--active');
-          }
-        }, 1200);
-      }
+    const openConfirm = () => {
+      openConfirmPlayedModal(track, {
+        onConfirm: () => triggerMarkPlayed(track, { onSyncNeeded: refreshState }),
+      });
     };
 
-    card.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      if (e.target.closest('[data-no-hold]')) return;
-
-      completed = false;
-      startX = e.clientX;
-      startY = e.clientY;
-      card.classList.add('track-card--holding');
-      if (hint) {
-        hint.textContent = 'HOLDING...';
-        hint.classList.add('hold-instruction--active');
-      }
-
-      holdTimer = setTimeout(() => {
-        completed = true;
-        holdTimer = null;
-        card.classList.remove('track-card--holding');
-        triggerMarkPlayed(track, { onSyncNeeded: refreshState });
-      }, 500);
-    });
-
-    card.addEventListener('pointermove', (e) => {
-      if (!holdTimer) return;
-      const dx = Math.abs(e.clientX - startX);
-      const dy = Math.abs(e.clientY - startY);
-      if (dx > 10 || dy > 10) {
-        cancelHold(false);
-      }
-    });
-
-    card.addEventListener('pointerup', () => {
-      if (holdTimer) cancelHold(true);
-    });
-    card.addEventListener('pointercancel', () => {
-      cancelHold(false);
-    });
-    card.addEventListener('pointerleave', () => {
-      if (holdTimer) cancelHold(false);
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-no-card-click]')) return;
+      openConfirm();
     });
 
     // Keyboard accessibility
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        triggerMarkPlayed(track, { onSyncNeeded: refreshState });
+        openConfirm();
       }
     });
   });

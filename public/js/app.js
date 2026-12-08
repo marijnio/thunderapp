@@ -12,7 +12,7 @@ import { renderLeaderboard } from './components/leaderboard.js';
 import { renderLogin } from './components/login.js';
 import { renderMyTracks } from './components/myTracks.js';
 import { dismissUndoToast, enqueueScoreBanners } from './components/notifications.js';
-import { renderRecap } from './components/recap.js';
+import { renderFloorplan, stopFloorplan } from './components/floorplan.js';
 import { renderTimetable, stopTimetableClock } from './components/timetable.js';
 import { store } from './state.js';
 import { escapeHtml } from './utils.js';
@@ -25,7 +25,7 @@ const ICONS = {
   tracks: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
   leaderboard: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>`,
   timetable: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><rect x="3" y="4" width="18" height="18"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 18h8"/></svg>`,
-  recap: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M6 4h12v6a6 6 0 0 1-12 0V4Z"/><path d="M12 16v4M8 20h8"/></svg>`,
+  floorplan: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
   admin: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 3.46-.08-.02a1.65 1.65 0 0 0-1.82.33l-.06.06-.67.67h-4l-.67-.67a1.65 1.65 0 0 0-1.82-.33l-.08.02-2-3.46.06-.06a1.65 1.65 0 0 0 .33-1.82V13l-.92-.53v-4l.92-.53a1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-3.46.08.02a1.65 1.65 0 0 0 1.82-.33L10 1.5h4l.67.67a1.65 1.65 0 0 0 1.82.33l.08-.02 2 3.46-.06.06a1.65 1.65 0 0 0-.33 1.82L19 9l.92.53v4Z"/></svg>`,
   refresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
   logout: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
@@ -132,7 +132,7 @@ function renderShell(state) {
     { id: 'tracks', label: 'MY TRACKS', icon: ICONS.tracks },
     { id: 'leaderboard', label: 'BOARD', icon: ICONS.leaderboard },
     { id: 'timetable', label: 'LINEUP', icon: ICONS.timetable },
-    { id: 'recap', label: 'RECAP', icon: ICONS.recap },
+    { id: 'floorplan', label: 'MAP', icon: ICONS.floorplan },
     ...(isAdmin ? [{ id: 'admin', label: 'ADMIN', icon: ICONS.admin }] : []),
   ];
 
@@ -196,6 +196,7 @@ function renderShell(state) {
         const nextTab = btn.dataset.tab;
         if (nextTab === store.state.activeTab) return;
         stopTimetableClock();
+        stopFloorplan();
         store.setState({ activeTab: nextTab });
         renderCurrentTab();
       });
@@ -207,7 +208,7 @@ function renderShell(state) {
       await flushQueue();
       await Promise.all([pollState(), fetchMemes()]);
       btn.classList.remove('spinning');
-      if (store.state.activeTab === 'recap' || store.state.activeTab === 'timetable') {
+      if (store.state.activeTab === 'timetable') {
         renderCurrentTab();
       }
     });
@@ -215,6 +216,7 @@ function renderShell(state) {
     app.querySelector('#header-logout-btn')?.addEventListener('click', async () => {
       stopPolling();
       stopTimetableClock();
+      stopFloorplan();
       dismissUndoToast();
       clearQueue();
       try {
@@ -252,8 +254,8 @@ function renderCurrentTab() {
     renderLeaderboard(main);
   } else if (tab === 'timetable') {
     renderTimetable(main);
-  } else if (tab === 'recap') {
-    renderRecap(main);
+  } else if (tab === 'floorplan') {
+    renderFloorplan(main);
   } else if (tab === 'admin' && store.state.user?.role === 'admin') {
     renderAdmin(main, { refreshState: pollState });
   }
@@ -273,6 +275,7 @@ async function init() {
   onUnauthorized(() => {
     stopPolling();
     stopTimetableClock();
+    stopFloorplan();
     dismissUndoToast();
     store.reset();
   });
