@@ -12,6 +12,18 @@ const FALLBACK_IMG_H = 1887;
 const HOLD_DELAY_MS = 450;
 const HOLD_RING_DELAY_MS = 110;
 const HOLD_MOVE_TOLERANCE_PX = 10;
+const STALE_MARKER_AGE_MS = 10 * 60 * 1000;
+
+function getServerAlignedNowMs() {
+  return Date.now() + (store.state.serverTimeOffsetMs || 0);
+}
+
+function isMarkerStale(marker, nowMs) {
+  if (!marker?.updatedAt) return false;
+  const ts = new Date(marker.updatedAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return nowMs - ts >= STALE_MARKER_AGE_MS;
+}
 
 let activeResizeHandler = null;
 let activeAnimTimer = null;
@@ -356,8 +368,10 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
 
     const myId = store.state.user?.id;
     const isMe = myId === selected.userId;
+    const nowMs = getServerAlignedNowMs();
+    const isStale = isMarkerStale(selected, nowMs);
     const tz = store.state.eventConfig?.eventTimezone || 'Europe/Amsterdam';
-    const rel = formatRelativeTime(selected.updatedAt);
+    const rel = formatRelativeTime(selected.updatedAt, nowMs);
     const exact = formatShortTime(selected.updatedAt, tz);
     const timeText = exact ? `${rel} · ${exact}` : rel;
 
@@ -374,6 +388,7 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
           <div class="floorplan-marker-popover-name">
             ${escapeHtml(selected.username)}
             ${isMe ? `<span class="badge badge-yellow" style="margin-left:6px;">YOU</span>` : ''}
+            ${isStale ? `<span class="badge badge-dark" style="margin-left:6px;">OLD PIN</span>` : ''}
           </div>
           <div class="floorplan-marker-popover-time font-mono">Pinned ${escapeHtml(timeText)}</div>
         </div>
@@ -402,6 +417,7 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
     const user = store.state.user;
     const myId = user?.id;
     const myMarker = markers.find((m) => m.userId === myId);
+    const nowMs = getServerAlignedNowMs();
 
     const listHtml =
       markers.length === 0
@@ -412,11 +428,12 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
               .map((m) => {
                 const isMe = m.userId === myId;
                 const isSelected = m.userId === selectedUserId;
-                const rel = formatRelativeTime(m.updatedAt);
+                const isStale = isMarkerStale(m, nowMs);
+                const rel = formatRelativeTime(m.updatedAt, nowMs);
                 return `
                   <button
                     type="button"
-                    class="floorplan-crew-chip ${isMe ? 'floorplan-crew-chip--me' : ''} ${isSelected ? 'floorplan-crew-chip--active' : ''}"
+                    class="floorplan-crew-chip ${isMe ? 'floorplan-crew-chip--me' : ''} ${isSelected ? 'floorplan-crew-chip--active' : ''} ${isStale ? 'floorplan-crew-chip--stale' : ''}"
                     data-crew-marker="${m.userId}"
                   >
                     ${renderAvatar({
@@ -483,6 +500,7 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
       ? store.state.mapMarkers
       : [];
     const myId = store.state.user?.id;
+    const nowMs = getServerAlignedNowMs();
 
     // Sort so selected or current user renders on top
     const ordered = [...markers].sort((a, b) => {
@@ -496,10 +514,11 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
         const isMe = m.userId === myId;
         const isSelected = m.userId === selectedUserId;
         const isPop = m.userId === popUserId;
+        const isStale = isMarkerStale(m, nowMs);
         return `
           <button
             type="button"
-            class="map-marker ${isMe ? 'map-marker--me' : ''} ${isSelected ? 'map-marker--selected' : ''}"
+            class="map-marker ${isMe ? 'map-marker--me' : ''} ${isSelected ? 'map-marker--selected' : ''} ${isStale ? 'map-marker--stale' : ''}"
             data-marker-user="${m.userId}"
             style="left:${(m.x * 100).toFixed(4)}%;top:${(m.y * 100).toFixed(4)}%;"
             aria-label="${escapeHtml(m.username)} location marker"
