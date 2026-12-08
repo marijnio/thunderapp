@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSetting } from '../db.js';
+import { getMaxTracks, getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
 import {
   buildLeaderboard,
@@ -7,7 +7,6 @@ import {
   listTimetableSlots,
 } from '../queries.js';
 import { extractSpotifyTrackId } from '../spotify.js';
-import { MAX_TRACKS_PER_PLAYER } from './tracks.routes.js';
 
 function getEventConfig(db, config) {
   return {
@@ -116,7 +115,7 @@ export function createGameRouter(db, config, { requireAuth }) {
     return res.json({
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
-      maxTracks: MAX_TRACKS_PER_PLAYER,
+      maxTracks: getMaxTracks(db),
       eventConfig: getEventConfig(db, config),
       serverTime: new Date().toISOString(),
       leaderboard: buildLeaderboard(db),
@@ -159,7 +158,7 @@ export function createGameRouter(db, config, { requireAuth }) {
         role: player.role,
         score,
         totalTracks: tracks.length,
-        maxTracks: MAX_TRACKS_PER_PLAYER,
+        maxTracks: getMaxTracks(db),
       },
       tracks,
     });

@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { deleteUserSessions, hashPassword } from '../auth.js';
-import { getSetting, setSetting } from '../db.js';
+import {
+  getMaxTracks,
+  getSetting,
+  MAX_MAX_TRACKS,
+  MIN_MAX_TRACKS,
+  setSetting,
+} from '../db.js';
 import { enrichTracks } from '../queries.js';
 
 function isValidTimeZone(tz) {
@@ -168,6 +174,47 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
   router.put('/settings', (req, res) => {
     const body = req.body ?? {};
 
+    let nextEventDate;
+    if (body.eventDate !== undefined) {
+      const dateStr = String(body.eventDate ?? '').trim();
+      if (!isValidEventDate(dateStr)) {
+        return res
+          .status(400)
+          .json({ error: 'Event date must be YYYY-MM-DD or empty' });
+      }
+      nextEventDate = dateStr;
+    }
+
+    let nextEventTimezone;
+    if (body.eventTimezone !== undefined) {
+      const tz = String(body.eventTimezone ?? '').trim();
+      if (!tz || !isValidTimeZone(tz)) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid IANA timezone (e.g. Europe/Amsterdam)' });
+      }
+      nextEventTimezone = tz;
+    }
+
+    let nextMaxTracks;
+    if (body.maxTracks !== undefined) {
+      const isValidType =
+        typeof body.maxTracks === 'number' ||
+        (typeof body.maxTracks === 'string' &&
+          /^\d+$/.test(body.maxTracks.trim()));
+      const parsedMax = isValidType ? Number(body.maxTracks) : NaN;
+      if (
+        !Number.isInteger(parsedMax) ||
+        parsedMax < MIN_MAX_TRACKS ||
+        parsedMax > MAX_MAX_TRACKS
+      ) {
+        return res.status(400).json({
+          error: `Track limit must be a whole number between ${MIN_MAX_TRACKS} and ${MAX_MAX_TRACKS}`,
+        });
+      }
+      nextMaxTracks = parsedMax;
+    }
+
     if (typeof body.draftLocked === 'boolean') {
       setSetting(db, 'draft_locked', body.draftLocked ? '1' : '0');
     }
@@ -176,29 +223,22 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       setSetting(db, 'live_mode', body.liveMode ? '1' : '0');
     }
 
-    if (body.eventDate !== undefined) {
-      const dateStr = String(body.eventDate ?? '').trim();
-      if (!isValidEventDate(dateStr)) {
-        return res
-          .status(400)
-          .json({ error: 'Event date must be YYYY-MM-DD or empty' });
-      }
-      setSetting(db, 'event_date', dateStr);
+    if (nextEventDate !== undefined) {
+      setSetting(db, 'event_date', nextEventDate);
     }
 
-    if (body.eventTimezone !== undefined) {
-      const tz = String(body.eventTimezone ?? '').trim();
-      if (!tz || !isValidTimeZone(tz)) {
-        return res
-          .status(400)
-          .json({ error: 'Invalid IANA timezone (e.g. Europe/Amsterdam)' });
-      }
-      setSetting(db, 'event_timezone', tz);
+    if (nextEventTimezone !== undefined) {
+      setSetting(db, 'event_timezone', nextEventTimezone);
+    }
+
+    if (nextMaxTracks !== undefined) {
+      setSetting(db, 'max_tracks', String(nextMaxTracks));
     }
 
     return res.json({
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
+      maxTracks: getMaxTracks(db),
       eventDate: getSetting(db, 'event_date', config.eventDate),
       eventTimezone: getSetting(db, 'event_timezone', config.eventTimezone),
     });

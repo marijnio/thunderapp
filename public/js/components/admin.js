@@ -145,7 +145,13 @@ export async function renderAdmin(container, { refreshState }) {
 
   const { users } = usersData;
   const { tracks } = tracksData;
-  const { draftLocked, liveMode, eventConfig, user: currentUser } = store.state;
+  const {
+    draftLocked,
+    liveMode,
+    maxTracks,
+    eventConfig,
+    user: currentUser,
+  } = store.state;
 
   const showToastNotice = (msg) => {
     const notice = container.querySelector('#admin-notice');
@@ -159,7 +165,7 @@ export async function renderAdmin(container, { refreshState }) {
     <div class="page-title-row">
       <div>
         <h1 class="page-title">ADMIN PANEL</h1>
-        <p class="page-subtitle">Event locks, live mode, crew accounts & score overrides</p>
+        <p class="page-subtitle">Event locks, live mode, track limit, crew accounts & score overrides</p>
       </div>
     </div>
 
@@ -190,6 +196,30 @@ export async function renderAdmin(container, { refreshState }) {
           <span class="td-switch-track"></span>
         </label>
       </div>
+      <form id="admin-max-tracks-form" class="settings-band settings-band--wrap" novalidate>
+        <div>
+          <div class="settings-band-title">TRACKS PER PLAYER</div>
+          <div class="settings-band-desc">
+            Maximum tracks each player can draft (1–100, default 10). Existing tracks above a lower limit are kept.
+          </div>
+        </div>
+        <div class="settings-band-control">
+          <input
+            id="admin-max-tracks-input"
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            inputmode="numeric"
+            class="field-input settings-band-number"
+            value="${maxTracks}"
+            aria-label="Tracks per player"
+          />
+          <button id="admin-max-tracks-save" type="submit" class="btn btn-yellow btn-sm">
+            SAVE
+          </button>
+        </div>
+      </form>
     </div>
 
     <h2 class="section-heading">TIMETABLE EVENT CONFIG</h2>
@@ -386,6 +416,37 @@ export async function renderAdmin(container, { refreshState }) {
     } catch (err) {
       e.target.checked = !active;
       alert(err.message || 'Could not update live mode');
+    }
+  });
+
+  container.querySelector('#admin-max-tracks-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = container.querySelector('#admin-max-tracks-input');
+    const btn = container.querySelector('#admin-max-tracks-save');
+    const raw = input.value.trim();
+    const val = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(val) || val < 1 || val > 100) {
+      alert('Track limit must be a whole number between 1 and 100');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'SAVING...';
+    try {
+      const updated = await apiFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: { maxTracks: val },
+      });
+      store.setState({ maxTracks: updated.maxTracks });
+      store.saveSnapshot();
+      input.value = String(updated.maxTracks);
+      await refreshState();
+      showToastNotice(`TRACK LIMIT UPDATED TO ${updated.maxTracks}`);
+    } catch (err) {
+      alert(err.message || 'Could not update track limit');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'SAVE';
     }
   });
 

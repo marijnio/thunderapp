@@ -78,7 +78,7 @@ async function pollState() {
     store.setState({
       draftLocked: Boolean(data.draftLocked),
       liveMode: Boolean(data.liveMode),
-      maxTracks: data.maxTracks || 15,
+      maxTracks: data.maxTracks || 10,
       eventConfig: data.eventConfig || store.state.eventConfig,
       serverTimeOffsetMs:
         new Date(data.serverTime).getTime() - Date.now(),

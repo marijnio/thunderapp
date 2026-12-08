@@ -278,7 +278,7 @@ test('health, env seeding, users.json seeding, and meme Synology filtering', asy
   }
 });
 
-test('full game flow: 15-track draft, shared picks, lock, idempotent played, polling, timetable, floorplan, and admin overrides', async () => {
+test('full game flow: 10-track draft, shared picks, lock, idempotent played, polling, timetable, floorplan, and admin overrides', async () => {
   const srv = await bootServer();
   try {
     const admin = createHttpClient(srv.baseUrl);
@@ -330,7 +330,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     });
     assert.equal(badCreate.status, 400);
 
-    // Sander adds 15 tracks via Spotify URLs (15th succeeds, 16th fails)
+    // Sander adds 10 tracks via Spotify URLs (10th succeeds, 11th fails)
     const sharedCreate = await p1.post('/api/tracks', {
       spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=xyz',
     });
@@ -362,7 +362,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     });
     assert.equal(dupP1ByKey.status, 409);
 
-    for (let i = 2; i <= 15; i++) {
+    for (let i = 2; i <= 10; i++) {
       const r = await p1.post('/api/tracks', {
         spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(i)}`,
       });
@@ -370,7 +370,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     }
 
     const overLimit = await p1.post('/api/tracks', {
-      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(16)}`,
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(11)}`,
     });
     assert.equal(overLimit.status, 400);
 
@@ -409,13 +409,18 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     const p2Del = await p2.del(`/api/tracks/${p2Temp.json.track.id}`);
     assert.equal(p2Del.status, 200);
 
-    // Initial poll state for Lotte captures latestEventId = 0, liveMode = false, and includes all 14 timetable slots
+    // Initial poll state for Lotte captures latestEventId = 0, liveMode = false, maxTracks = 10, and includes all 14 timetable slots
     const initialLotteState = await p2.get('/api/state');
     assert.equal(initialLotteState.status, 200);
     assert.equal(initialLotteState.json.liveMode, false);
+    assert.equal(initialLotteState.json.maxTracks, 10);
+    for (const row of initialLotteState.json.leaderboard) {
+      assert.equal(row.maxTracks, 10);
+    }
     const initialLotteMine = await p2.get('/api/tracks/mine');
     assert.equal(initialLotteMine.status, 200);
     assert.equal(initialLotteMine.json.liveMode, false);
+    assert.equal(initialLotteMine.json.maxTracks, 10);
     const sinceId = initialLotteState.json.latestEventId;
     const stateSlots = initialLotteState.json.timetableSlots;
     assert.equal(stateSlots.length, 14);
@@ -541,7 +546,8 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     const inspectSander = await p2.get(`/api/players/${createP1.json.user.id}/tracks`);
     assert.equal(inspectSander.status, 200);
     assert.equal(inspectSander.json.player.score, 1);
-    assert.equal(inspectSander.json.tracks.length, 15);
+    assert.equal(inspectSander.json.player.maxTracks, 10);
+    assert.equal(inspectSander.json.tracks.length, 10);
     const inspectedShared = inspectSander.json.tracks.find(
       (t) => t.id === sanderSharedTrackId
     );
@@ -748,5 +754,163 @@ test('COOKIE_SECURE=auto respects X-Forwarded-Proto and API responses disable ed
     assert.match(httpsCookie, /;\s*Secure\b/i);
   } finally {
     await srv.stop();
+  }
+});
+
+test('admin can configure maxTracks limit and lowering preserves existing tracks', async () => {
+  const env = makeTempEnv();
+  const instance = createApp({
+    dataDir: env.dataDir,
+    memesDir: env.memesDir,
+    starterMemesDir: env.starterDir,
+    adminUsername: 'BossAdmin',
+    adminPassword: 'secret-password',
+    spotifyResolver: mockSpotifyResolver,
+  });
+  const server = await new Promise((resolve) => {
+    const s = instance.app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const admin = createHttpClient(baseUrl);
+    const p1 = createHttpClient(baseUrl);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+    const createdP1 = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    assert.equal(createdP1.status, 201);
+    const p1Id = createdP1.json.user.id;
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+
+    // Default maxTracks is 10 everywhere
+    const stateDefault = await p1.get('/api/state');
+    assert.equal(stateDefault.status, 200);
+    assert.equal(stateDefault.json.maxTracks, 10);
+    assert.equal(stateDefault.json.leaderboard[0].maxTracks, 10);
+    const mineDefault = await p1.get('/api/tracks/mine');
+    assert.equal(mineDefault.status, 200);
+    assert.equal(mineDefault.json.maxTracks, 10);
+
+    // Non-admin cannot update settings
+    const forbidden = await p1.put('/api/admin/settings', { maxTracks: 12 });
+    assert.equal(forbidden.status, 403);
+
+    // Invalid maxTracks values rejected cleanly without mutating other settings
+    for (const badValue of [0, -5, 101, 1.5, 'abc', '', null, true]) {
+      const badRes = await admin.put('/api/admin/settings', {
+        draftLocked: true,
+        maxTracks: badValue,
+      });
+      assert.equal(badRes.status, 400);
+    }
+    const stateUnchanged = await p1.get('/api/state');
+    assert.equal(stateUnchanged.json.draftLocked, false);
+    assert.equal(stateUnchanged.json.maxTracks, 10);
+
+    // Draft 10 tracks; 11th fails
+    for (let i = 1; i <= 10; i++) {
+      const addRes = await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(i)}`,
+      });
+      assert.equal(addRes.status, 201);
+    }
+    const eleventhFail = await p1.post('/api/tracks', {
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(11)}`,
+    });
+    assert.equal(eleventhFail.status, 400);
+
+    // Admin increases maxTracks to 12
+    const upRes = await admin.put('/api/admin/settings', { maxTracks: 12 });
+    assert.equal(upRes.status, 200);
+    assert.equal(upRes.json.maxTracks, 12);
+
+    const stateUp = await p1.get('/api/state');
+    assert.equal(stateUp.json.maxTracks, 12);
+    for (const row of stateUp.json.leaderboard) {
+      assert.equal(row.maxTracks, 12);
+    }
+    const mineUp = await p1.get('/api/tracks/mine');
+    assert.equal(mineUp.json.maxTracks, 12);
+    const inspectUp = await admin.get(`/api/players/${p1Id}/tracks`);
+    assert.equal(inspectUp.json.player.maxTracks, 12);
+
+    // Player can now add tracks 11 and 12; 13th fails
+    for (const n of [11, 12]) {
+      const r = await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(n)}`,
+      });
+      assert.equal(r.status, 201);
+    }
+    const thirteenthFail = await p1.post('/api/tracks', {
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(13)}`,
+    });
+    assert.equal(thirteenthFail.status, 400);
+
+    // Admin lowers maxTracks to 5 -> all 12 existing tracks preserved, new adds blocked, edit/delete still work
+    const downRes = await admin.put('/api/admin/settings', { maxTracks: 5 });
+    assert.equal(downRes.status, 200);
+    assert.equal(downRes.json.maxTracks, 5);
+
+    const mineDown = await p1.get('/api/tracks/mine');
+    assert.equal(mineDown.json.maxTracks, 5);
+    assert.equal(mineDown.json.tracks.length, 12);
+
+    const addWhileOver = await p1.post('/api/tracks', {
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(13)}`,
+    });
+    assert.equal(addWhileOver.status, 400);
+    assert.match(addWhileOver.json.error, /5/);
+
+    const lastTrackId = mineDown.json.tracks[11].id;
+    const editWhileOver = await p1.put(`/api/tracks/${lastTrackId}`, {
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(14)}`,
+    });
+    assert.equal(editWhileOver.status, 200);
+
+    const delWhileOver = await p1.del(`/api/tracks/${lastTrackId}`);
+    assert.equal(delWhileOver.status, 200);
+
+    // Restart app against same dataDir and verify maxTracks persists as 5
+    await new Promise((resolve) => server.close(resolve));
+    instance.close();
+
+    const rebooted = createApp({
+      dataDir: env.dataDir,
+      memesDir: env.memesDir,
+      starterMemesDir: env.starterDir,
+      adminUsername: 'BossAdmin',
+      adminPassword: 'secret-password',
+      spotifyResolver: mockSpotifyResolver,
+    });
+    const rebootServer = await new Promise((resolve) => {
+      const s = rebooted.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const rebootBaseUrl = `http://127.0.0.1:${rebootServer.address().port}`;
+    try {
+      const p1Reboot = createHttpClient(rebootBaseUrl);
+      await p1Reboot.post('/api/auth/login', {
+        username: 'Sander',
+        password: 'pass1',
+      });
+      const rebootState = await p1Reboot.get('/api/state');
+      assert.equal(rebootState.status, 200);
+      assert.equal(rebootState.json.maxTracks, 5);
+    } finally {
+      await new Promise((resolve) => rebootServer.close(resolve));
+      rebooted.close();
+    }
+  } finally {
+    if (server.listening) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    env.cleanup();
   }
 });

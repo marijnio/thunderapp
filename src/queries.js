@@ -1,3 +1,4 @@
+import { getMaxTracks } from './db.js';
 import { extractSpotifyTrackId } from './spotify.js';
 
 export function listTimetableSlots(db) {
@@ -101,6 +102,7 @@ export function buildLeaderboard(db) {
     )
     .all();
 
+  const maxTracks = getMaxTracks(db);
   let currentRank = 0;
   let lastScore = null;
   return rows.map((row, index) => {
@@ -115,7 +117,7 @@ export function buildLeaderboard(db) {
       role: row.role,
       score: row.score,
       totalTracks: row.totalTracks,
-      maxTracks: 15,
+      maxTracks,
       lastScoredAt: row.lastScoredAt || null,
     };
   });

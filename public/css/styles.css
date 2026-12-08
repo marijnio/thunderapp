@@ -1096,6 +1096,26 @@ a {
   margin-top: 2px;
 }
 
+.settings-band--wrap {
+  flex-wrap: wrap;
+}
+
+.settings-band-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.settings-band-number {
+  width: 74px;
+  min-height: 40px;
+  padding: 6px 8px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
 /* ---------- Bottom Navigation (Exact Screenshot 2 Pattern) ---------- */
 .bottom-nav {
   position: fixed;

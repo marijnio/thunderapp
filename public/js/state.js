@@ -7,7 +7,7 @@ const initialState = {
   raveFilter: 'all', // 'all' | 'left' | 'played'
   draftLocked: false,
   liveMode: false,
-  maxTracks: 15,
+  maxTracks: 10,
   eventConfig: {
     eventName: 'Friday Timetable — ORDER',
     eventDate: '2026-12-11',
@@ -48,6 +48,7 @@ export const store = {
         user,
         draftLocked,
         liveMode,
+        maxTracks,
         eventConfig,
         myTracks,
         leaderboard,
@@ -62,6 +63,7 @@ export const store = {
           userId: user.id,
           draftLocked,
           liveMode,
+          maxTracks,
           eventConfig,
           myTracks,
           leaderboard,
@@ -84,6 +86,10 @@ export const store = {
         this.setState({
           draftLocked: Boolean(parsed.draftLocked),
           liveMode: Boolean(parsed.liveMode),
+          maxTracks:
+            Number.isInteger(parsed.maxTracks) && parsed.maxTracks > 0
+              ? parsed.maxTracks
+              : this.state.maxTracks,
           eventConfig: parsed.eventConfig || this.state.eventConfig,
           myTracks: Array.isArray(parsed.myTracks) ? parsed.myTracks : [],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],

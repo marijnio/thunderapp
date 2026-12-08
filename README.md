@@ -6,13 +6,13 @@ Self-hosted hardcore rave track-prediction bingo built for Thunderdome — desig
 
 ## Features
 
-- **Pre-Event Draft (`X / 15`)**: Each player picks up to 15 tracks (Artist, Track Title, optional Listen URL). Multiple friends can pick the same track — shared picks automatically display a `PICKED BY N` badge. Everyone's draft list is visible right away.
+- **Pre-Event Draft (`X / 10`)**: Each player picks up to 10 tracks by default (configurable in the Admin panel) via Spotify links, with optional expected set predictions. Multiple friends can pick the same track — shared picks automatically display a `PICKED BY N` badge. Everyone's draft list is visible right away.
 - **Game Mode**: Oversized thumb-friendly cards — tap any track when you hear it played live and confirm via the Yes/No dialog, followed by a **5-second Undo Toast** (server sync waits 5s so accidental taps never spam friends). Taps queue safely in `localStorage` and auto-sync when signal returns.
 - **Meme Popup Engine**: Marking a track as `PLAYED!` pops up a full-screen celebratory meme randomly pulled from `/app/memes`. Starter rave graphics are bundled and seeded once; drop your own `.jpg`, `.png`, `.gif`, `.webp`, or `.avif` files into the mounted folder anytime via Synology File Station.
-- **Live Leaderboard & 12s Polling**: Lightweight 12-second polling syncs scores across the group and triggers a subtle live banner (`🔥 [Username] just scored on [Track Title]!`). Tap any friend on the leaderboard to inspect their 15 tracks.
+- **Live Leaderboard & 12s Polling**: Lightweight 12-second polling syncs scores across the group and triggers a subtle live banner (`🔥 [Username] just scored on [Track Title]!`). Tap any friend on the leaderboard to inspect their tracks.
 - **Friday Timetable — ORDER**: Proportional vertical `20:00 — 07:00` schedule with a moving **`NOW`** laser line, `DONE` / `LIVE` / `UPCOMING` badges, changeover gaps, user-selected set predictions per lineup slot (including cross-artist predictions and `???`), and a Preview Time scrubber for pre-event testing.
 - **Floorplan Map Viewer**: Pinch-and-zoom venue floorplan viewer for quick orientation during the night.
-- **Admin Tab**: Create/delete player accounts, reset passwords, lock/unlock track editing when the doors open, set the event Friday date/timezone, and undo/override any player's `PLAYED` confirmations.
+- **Admin Tab**: Create/delete player accounts, reset passwords, lock/unlock track editing when the doors open, toggle live scoring mode, configure the per-player track limit, set the event Friday date/timezone, and undo/override any player's `PLAYED` confirmations.
 
 ---
 

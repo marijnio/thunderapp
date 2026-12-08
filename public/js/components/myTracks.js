@@ -87,6 +87,7 @@ function openTrackFormModal({ track = null, onSaved }) {
   if (!root) return;
 
   const isEdit = Boolean(track);
+  const maxTracks = store.state.maxTracks;
   const slots = getAvailableSlots();
   const initialSlotId = track?.expectedSlotId ?? '';
   const myKeys = new Set(store.state.myTracks.map((t) => t.trackKey));
@@ -186,7 +187,7 @@ function openTrackFormModal({ track = null, onSaved }) {
     }
 
           <button id="track-modal-submit" type="submit" class="btn btn-yellow btn-block">
-            ${isEdit ? 'SAVE CHANGES' : 'ADD TO MY 15'}
+            ${isEdit ? 'SAVE CHANGES' : `ADD TO MY ${maxTracks}`}
           </button>
         </form>
       </div>
@@ -367,7 +368,7 @@ function openTrackFormModal({ track = null, onSaved }) {
       errorBox.textContent = err.message || 'Could not save track.';
       errorBox.hidden = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = isEdit ? 'SAVE CHANGES' : 'ADD TO MY 15';
+      submitBtn.textContent = isEdit ? 'SAVE CHANGES' : `ADD TO MY ${maxTracks}`;
     }
   });
 
@@ -493,7 +494,7 @@ function openDeleteConfirmModal(track, onDeleted) {
           <button id="del-modal-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
         </div>
         <p style="margin:0 0 16px;">
-          Remove <strong>${escapeHtml(track.artist)} — ${escapeHtml(track.title)}</strong> from your 15 picks?
+          Remove <strong>${escapeHtml(track.artist)} — ${escapeHtml(track.title)}</strong> from your ${store.state.maxTracks} picks?
         </p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <button id="del-cancel" type="button" class="btn btn-dark">CANCEL</button>
@@ -745,7 +746,7 @@ export function renderMyTracks(container, { refreshState }) {
           class="btn btn-yellow btn-block"
           ${totalCount >= maxTracks ? 'disabled' : ''}
         >
-          ${totalCount >= maxTracks ? `${maxTracks} / ${maxTracks} — LOCKED & LOADED` : '+ ADD TRACK'}
+          ${totalCount > maxTracks ? `${totalCount} / ${maxTracks} — OVER LIMIT` : totalCount === maxTracks ? `${maxTracks} / ${maxTracks} — LOCKED & LOADED` : '+ ADD TRACK'}
         </button>
       </div>
 
@@ -753,7 +754,7 @@ export function renderMyTracks(container, { refreshState }) {
         ? `
         <div class="empty-state">
           <div class="empty-state-title">NO TRACKS PICKED YET</div>
-          <p style="margin:0;">Tap <strong>+ ADD TRACK</strong> above and paste Spotify track links to build your 15-track Thunderdome bingo sheet.</p>
+          <p style="margin:0;">Tap <strong>+ ADD TRACK</strong> above and paste Spotify track links to build your ${maxTracks}-track Thunderdome bingo sheet.</p>
         </div>
       `
         : `
@@ -826,7 +827,7 @@ export function renderMyTracks(container, { refreshState }) {
             ${totalCount === 0 ? 'NO TRACKS DRAFTED' : raveFilter === 'left' ? 'ALL TRACKS HEARD! 🔥' : 'NO TRACKS HEARD YET'}
           </div>
           <p style="margin:0;">
-            ${totalCount === 0 ? 'Switch to DRAFT mode before lock to add your 15 tracks.' : liveMode ? 'Tap any track card when you hear it live and confirm to score.' : 'Live mode is locked — scoring unlocks when the admin activates live mode.'}
+            ${totalCount === 0 ? `Switch to DRAFT mode before lock to add your ${maxTracks} tracks.` : liveMode ? 'Tap any track card when you hear it live and confirm to score.' : 'Live mode is locked — scoring unlocks when the admin activates live mode.'}
           </p>
         </div>
       `

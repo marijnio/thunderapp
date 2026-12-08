@@ -103,6 +103,10 @@ export function initDb(dbPath) {
   return db;
 }
 
+export const DEFAULT_MAX_TRACKS = 10;
+export const MIN_MAX_TRACKS = 1;
+export const MAX_MAX_TRACKS = 100;
+
 export function getSetting(db, key, fallback = null) {
   const row = db
     .prepare('SELECT value FROM settings WHERE key = ?')
@@ -115,4 +119,17 @@ export function setSetting(db, key, value) {
     `INSERT INTO settings (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run(key, String(value));
+}
+
+export function getMaxTracks(db) {
+  const raw = getSetting(db, 'max_tracks', String(DEFAULT_MAX_TRACKS));
+  const parsed = Number(raw);
+  if (
+    Number.isInteger(parsed) &&
+    parsed >= MIN_MAX_TRACKS &&
+    parsed <= MAX_MAX_TRACKS
+  ) {
+    return parsed;
+  }
+  return DEFAULT_MAX_TRACKS;
 }

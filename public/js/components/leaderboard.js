@@ -120,13 +120,13 @@ async function openPlayerModal(playerId, fallbackName) {
 }
 
 export function renderLeaderboard(container) {
-  const { leaderboard, user } = store.state;
+  const { leaderboard, user, maxTracks } = store.state;
 
   container.innerHTML = `
     <div class="page-title-row">
       <div>
         <h1 class="page-title">LEADERBOARD</h1>
-        <p class="page-subtitle">Tap any player to inspect their 15 tracks</p>
+        <p class="page-subtitle">Tap any player to inspect their ${maxTracks} tracks</p>
       </div>
       <span class="badge badge-yellow-outline">POLLING 12S</span>
     </div>
@@ -144,7 +144,7 @@ export function renderLeaderboard(container) {
           .map((player) => {
             const pct = Math.min(
               100,
-              Math.round((player.score / (player.maxTracks || 15)) * 100)
+              Math.round((player.score / (player.maxTracks || maxTracks || 10)) * 100)
             );
             const isMe = user && player.id === user.id;
             return `

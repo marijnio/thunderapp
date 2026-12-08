@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSetting } from '../db.js';
+import { getMaxTracks, getSetting } from '../db.js';
 import {
   normalizeText,
   normalizeTrackKey,
@@ -11,8 +11,6 @@ import {
   resolveSpotifyTrack,
   SpotifyError,
 } from '../spotify.js';
-
-export const MAX_TRACKS_PER_PLAYER = 15;
 
 function parseExpectedSlotId(db, rawValue) {
   if (rawValue === undefined || rawValue === null || rawValue === '') {
@@ -101,7 +99,7 @@ export function createTracksRouter(
       tracks: enrichTracks(db, rows),
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
-      maxTracks: MAX_TRACKS_PER_PLAYER,
+      maxTracks: getMaxTracks(db),
     });
   });
 
@@ -112,12 +110,13 @@ export function createTracksRouter(
       });
     }
 
+    const maxTracks = getMaxTracks(db);
     const preCount = db
       .prepare('SELECT COUNT(*) AS cnt FROM tracks WHERE user_id = ?')
       .get(req.user.id).cnt;
-    if (preCount >= MAX_TRACKS_PER_PLAYER) {
+    if (preCount >= maxTracks) {
       return res.status(400).json({
-        error: `Maximum of ${MAX_TRACKS_PER_PLAYER} tracks reached`,
+        error: `Maximum of ${maxTracks} tracks reached`,
       });
     }
 
@@ -144,13 +143,14 @@ export function createTracksRouter(
         };
       }
 
+      const currentMaxTracks = getMaxTracks(db);
       const count = db
         .prepare('SELECT COUNT(*) AS cnt FROM tracks WHERE user_id = ?')
         .get(req.user.id).cnt;
-      if (count >= MAX_TRACKS_PER_PLAYER) {
+      if (count >= currentMaxTracks) {
         return {
           status: 400,
-          body: { error: `Maximum of ${MAX_TRACKS_PER_PLAYER} tracks reached` },
+          body: { error: `Maximum of ${currentMaxTracks} tracks reached` },
         };
       }
 

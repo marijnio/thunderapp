@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword } from './auth.js';
-import { getSetting, setSetting } from './db.js';
+import { DEFAULT_MAX_TRACKS, getSetting, setSetting } from './db.js';
 import { listMemes } from './memes.js';
 
 export const FRIDAY_ORDER_SLOTS = [
@@ -166,6 +166,7 @@ export function seedDatabase(db, config) {
   const defaultSettings = {
     draft_locked: '0',
     live_mode: '0',
+    max_tracks: String(DEFAULT_MAX_TRACKS),
     event_name: 'Friday Timetable — ORDER',
     event_date: config.eventDate,
     event_timezone: config.eventTimezone,
