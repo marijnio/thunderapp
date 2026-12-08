@@ -31,6 +31,17 @@ export function initDb(dbPath) {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS timetable_slots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      stage TEXT NOT NULL DEFAULT 'ORDER',
+      artist TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      start_offset_min INTEGER NOT NULL,
+      end_offset_min INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS tracks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -40,6 +51,7 @@ export function initDb(dbPath) {
       spotify_track_id TEXT NOT NULL DEFAULT '',
       album_art_url TEXT NOT NULL DEFAULT '',
       track_key TEXT NOT NULL,
+      expected_slot_id INTEGER REFERENCES timetable_slots(id) ON DELETE SET NULL,
       played INTEGER NOT NULL DEFAULT 0 CHECK (played IN (0, 1)),
       played_at TEXT,
       played_event_id TEXT UNIQUE,
@@ -57,17 +69,6 @@ export function initDb(dbPath) {
       title TEXT NOT NULL,
       event_type TEXT NOT NULL CHECK (event_type IN ('played', 'unplayed')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS timetable_slots (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      stage TEXT NOT NULL DEFAULT 'ORDER',
-      artist TEXT NOT NULL,
-      start_time TEXT NOT NULL,
-      end_time TEXT NOT NULL,
-      start_offset_min INTEGER NOT NULL,
-      end_offset_min INTEGER NOT NULL,
-      sort_order INTEGER NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -90,6 +91,14 @@ export function initDb(dbPath) {
       "ALTER TABLE tracks ADD COLUMN album_art_url TEXT NOT NULL DEFAULT ''"
     );
   }
+  if (!trackColumns.has('expected_slot_id')) {
+    db.exec(
+      'ALTER TABLE tracks ADD COLUMN expected_slot_id INTEGER REFERENCES timetable_slots(id) ON DELETE SET NULL'
+    );
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_tracks_expected_slot ON tracks(expected_slot_id)'
+  );
 
   return db;
 }

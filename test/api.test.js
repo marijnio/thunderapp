@@ -409,10 +409,59 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     const p2Del = await p2.del(`/api/tracks/${p2Temp.json.track.id}`);
     assert.equal(p2Del.status, 200);
 
-    // Initial poll state for Lotte captures latestEventId = 0
+    // Initial poll state for Lotte captures latestEventId = 0 and includes all 14 timetable slots
     const initialLotteState = await p2.get('/api/state');
     assert.equal(initialLotteState.status, 200);
     const sinceId = initialLotteState.json.latestEventId;
+    const stateSlots = initialLotteState.json.timetableSlots;
+    assert.equal(stateSlots.length, 14);
+    const promoStateSlot = stateSlots.find((s) => s.artist === 'PROMO');
+    const showStateSlot = stateSlots.find((s) => s.artist === '???');
+    assert.ok(promoStateSlot);
+    assert.ok(showStateSlot);
+
+    // Users explicitly assign predicted sets (cross-artist predictions allowed, including ???)
+    // Invalid expectedSlotId is rejected with 400
+    const badSlotRes = await p1.put(`/api/tracks/${sanderSharedTrackId}`, {
+      expectedSlotId: 999999,
+    });
+    assert.equal(badSlotRes.status, 400);
+
+    // Sander updates expectedSlotId alone (without re-sending spotifyUrl) to PROMO even though track artist is Panic
+    const p1SetSlot = await p1.put(`/api/tracks/${sanderSharedTrackId}`, {
+      expectedSlotId: promoStateSlot.id,
+    });
+    assert.equal(p1SetSlot.status, 200);
+    assert.equal(p1SetSlot.json.track.expectedSlotId, promoStateSlot.id);
+    assert.equal(p1SetSlot.json.track.expectedSlot.artist, 'PROMO');
+
+    // Lotte assigns her Cold As Ice pick to PROMO too, and her Promo track to the ??? mystery slot
+    const p2SetSharedSlot = await p2.put(`/api/tracks/${p2Shared.json.track.id}`, {
+      expectedSlotId: promoStateSlot.id,
+    });
+    assert.equal(p2SetSharedSlot.status, 200);
+    assert.equal(p2SetSharedSlot.json.track.expectedSlotId, promoStateSlot.id);
+
+    const p2SetShowSlot = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
+      expectedSlotId: showStateSlot.id,
+    });
+    assert.equal(p2SetShowSlot.status, 200);
+    assert.equal(p2SetShowSlot.json.track.expectedSlotId, showStateSlot.id);
+
+    // Clearing expectedSlotId back to null and re-setting works cleanly
+    const p2ClearShow = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
+      expectedSlotId: null,
+    });
+    assert.equal(p2ClearShow.status, 200);
+    assert.equal(p2ClearShow.json.track.expectedSlotId, null);
+    assert.equal(p2ClearShow.json.track.expectedSlot, null);
+
+    const p2ReassignShow = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
+      spotifyUrl: 'https://open.spotify.com/track/5xYzK2wGLETKBW3PvgPWqT',
+      expectedSlotId: showStateSlot.id,
+    });
+    assert.equal(p2ReassignShow.status, 200);
+    assert.equal(p2ReassignShow.json.track.expectedSlotId, showStateSlot.id);
 
     // Admin locks draft
     const lockRes = await admin.put('/api/admin/settings', {
@@ -421,11 +470,15 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(lockRes.status, 200);
     assert.equal(lockRes.json.draftLocked, true);
 
-    // Player edits are now blocked (403)
+    // Player edits (including set predictions) are now blocked (403)
     const blockedEdit = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
       spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
     assert.equal(blockedEdit.status, 403);
+    const blockedSlotEdit = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
+      expectedSlotId: promoStateSlot.id,
+    });
+    assert.equal(blockedSlotEdit.status, 403);
     const blockedAdd = await p2.post('/api/tracks', {
       spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
@@ -457,7 +510,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(lottePoll.json.newEvents[0].username, 'Sander');
     assert.equal(lottePoll.json.newEvents[0].title, 'Cold As Ice');
 
-    // Inspect Sander's tracks via player inspection endpoint (includes Spotify metadata)
+    // Inspect Sander's tracks via player inspection endpoint (includes Spotify metadata and expectedSlot)
     const inspectSander = await p2.get(`/api/players/${createP1.json.user.id}/tracks`);
     assert.equal(inspectSander.status, 200);
     assert.equal(inspectSander.json.player.score, 1);
@@ -467,8 +520,19 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     );
     assert.equal(inspectedShared.albumArtUrl, 'https://i.scdn.co/image/coldasice');
     assert.equal(inspectedShared.spotifyTrackId, '4cOdK2wGLETKBW3PvgPWqT');
+    assert.equal(inspectedShared.expectedSlotId, promoStateSlot.id);
+    assert.equal(inspectedShared.expectedSlot.artist, 'PROMO');
 
-    // Timetable returns 14 ORDER slots (including 02:00-02:30 ??? mystery slot) with matched group picks & artwork
+    // Verify /api/tracks/mine also includes expectedSlot metadata
+    const sanderMine = await p1.get('/api/tracks/mine');
+    assert.equal(sanderMine.status, 200);
+    const mineShared = sanderMine.json.tracks.find(
+      (t) => t.id === sanderSharedTrackId
+    );
+    assert.equal(mineShared.expectedSlotId, promoStateSlot.id);
+    assert.equal(mineShared.expectedSlot.artist, 'PROMO');
+
+    // Timetable returns 14 ORDER slots (including 02:00-02:30 ??? mystery slot) with user-selected predictions (no automatic artist matching)
     const tt = await p2.get('/api/timetable');
     assert.equal(tt.status, 200);
     assert.equal(tt.json.slots.length, 14);
@@ -476,22 +540,25 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
       s.artist.includes('PANIC VS. THE DARKRAVER')
     );
     assert.ok(panicSlot);
-    assert.equal(panicSlot.matchingPicks.length, 1);
-    assert.equal(panicSlot.matchingPicks[0].title, 'Cold As Ice');
-    assert.equal(panicSlot.matchingPicks[0].playedCount, 1);
-    assert.equal(
-      panicSlot.matchingPicks[0].spotifyTrackId,
-      '4cOdK2wGLETKBW3PvgPWqT'
-    );
-    assert.equal(
-      panicSlot.matchingPicks[0].albumArtUrl,
-      'https://i.scdn.co/image/coldasice'
-    );
+    assert.equal(panicSlot.matchingPicks.length, 0);
 
     const promoSlot = tt.json.slots.find((s) => s.artist === 'PROMO');
     assert.ok(promoSlot);
     assert.equal(promoSlot.startOffsetMin, 245);
     assert.equal(promoSlot.matchingPicks.length, 1);
+    assert.equal(promoSlot.matchingPicks[0].artist, 'Panic');
+    assert.equal(promoSlot.matchingPicks[0].title, 'Cold As Ice');
+    assert.equal(promoSlot.matchingPicks[0].pickedByCount, 2);
+    assert.deepEqual(promoSlot.matchingPicks[0].pickedByUsers, ['Lotte', 'Sander']);
+    assert.equal(promoSlot.matchingPicks[0].playedCount, 1);
+    assert.equal(
+      promoSlot.matchingPicks[0].spotifyTrackId,
+      '4cOdK2wGLETKBW3PvgPWqT'
+    );
+    assert.equal(
+      promoSlot.matchingPicks[0].albumArtUrl,
+      'https://i.scdn.co/image/coldasice'
+    );
 
     const showSlot = tt.json.slots.find((s) => s.artist === '???');
     assert.ok(showSlot);
@@ -500,7 +567,10 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(showSlot.startOffsetMin, 360);
     assert.equal(showSlot.endOffsetMin, 390);
     assert.equal(showSlot.isShow, true);
-    assert.equal(showSlot.matchingPicks.length, 0);
+    assert.equal(showSlot.matchingPicks.length, 1);
+    assert.equal(showSlot.matchingPicks[0].artist, 'Promo');
+    assert.equal(showSlot.matchingPicks[0].title, 'Phreak Ya Speaka');
+    assert.deepEqual(showSlot.matchingPicks[0].pickedByUsers, ['Lotte']);
 
     // Recap endpoint removed; floorplan asset is served
     const recap = await p2.get('/api/recap');
@@ -555,7 +625,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
   }
 });
 
-test('initDb migrates legacy tracks table lacking spotify_track_id and album_art_url', () => {
+test('initDb migrates legacy tracks table lacking spotify_track_id, album_art_url, and expected_slot_id', () => {
   const env = makeTempEnv();
   try {
     const dbPath = path.join(env.dataDir, 'legacy.db');
@@ -592,6 +662,7 @@ test('initDb migrates legacy tracks table lacking spotify_track_id and album_art
       .map((c) => c.name);
     assert.equal(cols.includes('spotify_track_id'), true);
     assert.equal(cols.includes('album_art_url'), true);
+    assert.equal(cols.includes('expected_slot_id'), true);
     migrated.close();
   } finally {
     env.cleanup();

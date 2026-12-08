@@ -84,6 +84,9 @@ async function pollState() {
       leaderboard,
       myTracks: mergedTracks,
       groupSuggestions: data.groupSuggestions || [],
+      timetableSlots: Array.isArray(data.timetableSlots)
+        ? data.timetableSlots
+        : store.state.timetableSlots,
       latestEventId: data.latestEventId ?? store.state.latestEventId,
       trackMode: nextTrackMode,
       lastSyncAt: new Date().toISOString(),

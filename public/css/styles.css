@@ -1555,3 +1555,62 @@ body.has-spotify-player .app-shell {
   background: #141416;
   border-radius: 0;
 }
+
+/* ---------- Set Prediction Picker ---------- */
+.track-slot-btn {
+  cursor: pointer;
+  border: 1px solid #383842;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.track-slot-btn:hover,
+.track-slot-btn:focus-visible {
+  border-color: var(--yellow);
+}
+
+.slot-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slot-picker-option {
+  width: 100%;
+  text-align: left;
+  background: #000000;
+  border: 1px solid #303038;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.slot-picker-option:hover:not(:disabled) {
+  border-color: var(--yellow);
+  background: var(--surface-2);
+}
+
+.slot-picker-option--active {
+  border-color: var(--yellow);
+  background: var(--yellow-dim);
+}
+
+.slot-picker-time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--yellow);
+  flex-shrink: 0;
+}
+
+.slot-picker-artist {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--text);
+}

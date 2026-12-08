@@ -16,6 +16,7 @@ const initialState = {
   myTracks: [],
   leaderboard: [],
   groupSuggestions: [],
+  timetableSlots: [],
   memes: [],
   timetable: null,
   latestEventId: null,
@@ -42,8 +43,16 @@ export const store = {
 
   saveSnapshot() {
     try {
-      const { user, draftLocked, eventConfig, myTracks, leaderboard, timetable, memes } =
-        this.state;
+      const {
+        user,
+        draftLocked,
+        eventConfig,
+        myTracks,
+        leaderboard,
+        timetableSlots,
+        timetable,
+        memes,
+      } = this.state;
       if (!user) return;
       localStorage.setItem(
         CACHE_KEY,
@@ -53,6 +62,7 @@ export const store = {
           eventConfig,
           myTracks,
           leaderboard,
+          timetableSlots,
           timetable,
           memes,
         })
@@ -73,6 +83,9 @@ export const store = {
           eventConfig: parsed.eventConfig || this.state.eventConfig,
           myTracks: Array.isArray(parsed.myTracks) ? parsed.myTracks : [],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
+          timetableSlots: Array.isArray(parsed.timetableSlots)
+            ? parsed.timetableSlots
+            : [],
           timetable: parsed.timetable || null,
           memes: Array.isArray(parsed.memes) ? parsed.memes : [],
           trackMode: parsed.draftLocked ? 'rave' : this.state.trackMode,

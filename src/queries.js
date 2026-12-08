@@ -1,5 +1,26 @@
 import { extractSpotifyTrackId } from './spotify.js';
 
+export function listTimetableSlots(db) {
+  return db
+    .prepare(
+      `SELECT id, stage, artist, start_time AS startTime, end_time AS endTime,
+              start_offset_min AS startOffsetMin, end_offset_min AS endOffsetMin,
+              sort_order AS sortOrder
+       FROM timetable_slots
+       ORDER BY sort_order ASC`
+    )
+    .all();
+}
+
+export function buildSlotMap(db) {
+  const slots = listTimetableSlots(db);
+  const map = new Map();
+  for (const slot of slots) {
+    map.set(slot.id, slot);
+  }
+  return map;
+}
+
 export function buildPickMap(db) {
   const rows = db
     .prepare(
@@ -22,8 +43,20 @@ export function buildPickMap(db) {
   return map;
 }
 
-export function mapTrackRow(row, pickMap) {
+export function mapTrackRow(row, pickMap, slotMap = null) {
   const pickedByUsers = pickMap.get(row.track_key) ?? [];
+  const expectedSlotId = row.expected_slot_id ?? null;
+  const matchedSlot =
+    expectedSlotId && slotMap ? slotMap.get(expectedSlotId) ?? null : null;
+  const expectedSlot = matchedSlot
+    ? {
+        id: matchedSlot.id,
+        artist: matchedSlot.artist,
+        startTime: matchedSlot.startTime,
+        endTime: matchedSlot.endTime,
+      }
+    : null;
+
   return {
     id: row.id,
     userId: row.user_id,
@@ -34,6 +67,8 @@ export function mapTrackRow(row, pickMap) {
       row.spotify_track_id || extractSpotifyTrackId(row.listen_url),
     albumArtUrl: row.album_art_url || '',
     trackKey: row.track_key,
+    expectedSlotId,
+    expectedSlot,
     played: Boolean(row.played),
     playedAt: row.played_at || null,
     createdAt: row.created_at,
@@ -45,7 +80,8 @@ export function mapTrackRow(row, pickMap) {
 
 export function enrichTracks(db, rows) {
   const pickMap = buildPickMap(db);
-  return rows.map((row) => mapTrackRow(row, pickMap));
+  const slotMap = buildSlotMap(db);
+  return rows.map((row) => mapTrackRow(row, pickMap, slotMap));
 }
 
 export function buildLeaderboard(db) {

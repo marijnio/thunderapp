@@ -90,7 +90,20 @@ function openSlotPicksModal(slot) {
   const root = document.getElementById('inspect-modal-root');
   if (!root) return;
 
+  let keyHandler = null;
+  const close = () => {
+    if (keyHandler) {
+      document.removeEventListener('keydown', keyHandler);
+      keyHandler = null;
+    }
+    root.innerHTML = '';
+  };
+
   const picks = slot.matchingPicks || [];
+  const listIntro = slot.isShow
+    ? `Mystery slot (${escapeHtml(slot.startTime)} — ${escapeHtml(slot.endTime)}) — crew predictions:`
+    : `Tracks the crew thinks ${escapeHtml(slot.artist)} will play:`;
+
   root.innerHTML = `
     <div class="modal-backdrop" id="slot-modal-backdrop">
       <div class="modal-panel" role="dialog" aria-modal="true">
@@ -105,21 +118,24 @@ function openSlotPicksModal(slot) {
         </div>
 
         ${
-          slot.isShow
-            ? `
+          picks.length === 0
+            ? slot.isShow
+              ? `
           <div class="empty-state" style="border-color:var(--yellow);">
             <div class="empty-state-title" style="color:var(--yellow);">???</div>
-            <p style="margin:0;">Mystery slot between 02:00 and 02:30 — to be revealed.</p>
-          </div>
-        `
-            : picks.length === 0
-              ? `
-          <div class="empty-state">
-            <div class="empty-state-title">NO GROUP PICKS MATCHED</div>
-            <p style="margin:0;">Nobody picked a track under ${escapeHtml(slot.artist)} yet.</p>
+            <p style="margin:0;">Mystery slot between 02:00 and 02:30 — nobody has predicted a track for this set yet.</p>
           </div>
         `
               : `
+          <div class="empty-state">
+            <div class="empty-state-title">NO TRACKS PREDICTED YET</div>
+            <p style="margin:0;">Nobody has tagged a track for ${escapeHtml(slot.artist)} yet. Pick a set on your tracks in My Tracks!</p>
+          </div>
+        `
+            : `
+          <p class="page-description" style="margin-bottom:10px;font-size:13px;color:var(--muted);">
+            ${listIntro}
+          </p>
           <div class="track-list">
             ${picks
               .map((p) => {
@@ -143,7 +159,7 @@ function openSlotPicksModal(slot) {
                   </div>
                   <div class="track-meta-row">
                     <span class="badge badge-dark">
-                      ${escapeHtml(p.pickedByUsers.join(', '))}
+                      PREDICTED BY: ${escapeHtml(p.pickedByUsers.join(', '))}
                     </span>
                     ${playBtn}
                   </div>
@@ -160,13 +176,14 @@ function openSlotPicksModal(slot) {
 
   bindPlayButtons(root, picks);
   syncPlayButtons();
-  const close = () => {
-    root.innerHTML = '';
-  };
   root.querySelector('#slot-modal-close')?.addEventListener('click', close);
   root.querySelector('#slot-modal-backdrop')?.addEventListener('click', (e) => {
     if (e.target.id === 'slot-modal-backdrop') close();
   });
+  keyHandler = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', keyHandler);
 }
 
 function findGaps(slots) {
@@ -233,6 +250,7 @@ function drawTimetable(container, data) {
       </div>
       <span class="badge badge-yellow-outline font-mono">${escapeHtml(activeClock)}</span>
     </div>
+    <p class="page-description">Tap any set to see which tracks everyone predicts will be played.</p>
 
     <div class="timetable-header-card">
       <div class="timetable-status-row">

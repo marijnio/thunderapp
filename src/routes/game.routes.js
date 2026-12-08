@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import { getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
-import { matchArtistToTimetable } from '../normalize.js';
-import { buildLeaderboard, enrichTracks } from '../queries.js';
+import {
+  buildLeaderboard,
+  enrichTracks,
+  listTimetableSlots,
+} from '../queries.js';
 import { extractSpotifyTrackId } from '../spotify.js';
 import { MAX_TRACKS_PER_PLAYER } from './tracks.routes.js';
 
@@ -118,6 +121,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       leaderboard: buildLeaderboard(db),
       myTracks: enrichTracks(db, myRows),
       groupSuggestions: getGroupSuggestions(db),
+      timetableSlots: listTimetableSlots(db),
       newEvents,
       latestEventId,
     });
@@ -161,30 +165,35 @@ export function createGameRouter(db, config, { requireAuth }) {
   });
 
   router.get('/timetable', (req, res) => {
-    const slots = db
-      .prepare(
-        `SELECT id, stage, artist, start_time AS startTime, end_time AS endTime,
-                start_offset_min AS startOffsetMin, end_offset_min AS endOffsetMin,
-                sort_order AS sortOrder
-         FROM timetable_slots
-         ORDER BY sort_order ASC`
-      )
-      .all();
+    const slots = listTimetableSlots(db);
 
-    const allTrackRows = db
+    const assignedTrackRows = db
       .prepare(
-        `SELECT t.track_key AS trackKey, t.artist, t.title, t.listen_url AS listenUrl,
-                t.spotify_track_id AS spotifyTrackId, t.album_art_url AS albumArtUrl,
-                t.played, u.username
+        `SELECT t.expected_slot_id AS expectedSlotId,
+                t.track_key AS trackKey,
+                t.artist,
+                t.title,
+                t.listen_url AS listenUrl,
+                t.spotify_track_id AS spotifyTrackId,
+                t.album_art_url AS albumArtUrl,
+                t.played,
+                u.username
          FROM tracks t
          JOIN users u ON u.id = t.user_id
-         ORDER BY t.artist COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC`
+         WHERE t.expected_slot_id IS NOT NULL
+         ORDER BY t.created_at ASC, t.id ASC`
       )
       .all();
 
-    const grouped = new Map();
-    for (const row of allTrackRows) {
-      let item = grouped.get(row.trackKey);
+    const picksBySlotId = new Map();
+    for (const row of assignedTrackRows) {
+      let slotMap = picksBySlotId.get(row.expectedSlotId);
+      if (!slotMap) {
+        slotMap = new Map();
+        picksBySlotId.set(row.expectedSlotId, slotMap);
+      }
+
+      let item = slotMap.get(row.trackKey);
       if (!item) {
         item = {
           trackKey: row.trackKey,
@@ -197,7 +206,7 @@ export function createGameRouter(db, config, { requireAuth }) {
           pickedByUsers: [],
           playedByUsers: [],
         };
-        grouped.set(row.trackKey, item);
+        slotMap.set(row.trackKey, item);
       } else {
         if (!item.listenUrl && row.listenUrl) {
           item.listenUrl = row.listenUrl;
@@ -218,25 +227,33 @@ export function createGameRouter(db, config, { requireAuth }) {
       }
     }
 
-    const groupedTracks = Array.from(grouped.values());
     const enrichedSlots = slots.map((slot) => {
       const isShow =
         slot.artist === '???' ||
         (slot.startOffsetMin === 360 && slot.endOffsetMin === 390);
-      const matchingPicks = isShow
-        ? []
-        : groupedTracks
-            .filter((track) => matchArtistToTimetable(track.artist, slot.artist))
+      const slotPicksMap = picksBySlotId.get(slot.id);
+      const matchingPicks = slotPicksMap
+        ? Array.from(slotPicksMap.values())
             .map((track) => ({
+              trackKey: track.trackKey,
               artist: track.artist,
               title: track.title,
               listenUrl: track.listenUrl,
               spotifyTrackId: track.spotifyTrackId,
               albumArtUrl: track.albumArtUrl,
               pickedByCount: track.pickedByUsers.length,
-              pickedByUsers: track.pickedByUsers,
+              pickedByUsers: [...track.pickedByUsers].sort((a, b) =>
+                a.localeCompare(b, undefined, { sensitivity: 'base' })
+              ),
               playedCount: track.playedByUsers.length,
-            }));
+            }))
+            .sort(
+              (a, b) =>
+                b.pickedByCount - a.pickedByCount ||
+                a.artist.localeCompare(b.artist) ||
+                a.title.localeCompare(b.title)
+            )
+        : [];
 
       return {
         ...slot,

@@ -65,11 +65,30 @@ function renderPlayActionButton(track, { stopCardClick = false } = {}) {
   return '';
 }
 
+function getAvailableSlots() {
+  if (
+    Array.isArray(store.state.timetableSlots) &&
+    store.state.timetableSlots.length > 0
+  ) {
+    return store.state.timetableSlots;
+  }
+  return Array.isArray(store.state.timetable?.slots)
+    ? store.state.timetable.slots
+    : [];
+}
+
+function renderSetBadge(slot) {
+  if (!slot) return '';
+  return `<span class="badge badge-dark">SET: ${escapeHtml(slot.artist)} · ${escapeHtml(slot.startTime)}</span>`;
+}
+
 function openTrackFormModal({ track = null, onSaved }) {
   const root = document.getElementById('inspect-modal-root');
   if (!root) return;
 
   const isEdit = Boolean(track);
+  const slots = getAvailableSlots();
+  const initialSlotId = track?.expectedSlotId ?? '';
   const myKeys = new Set(store.state.myTracks.map((t) => t.trackKey));
   const mySpotifyIds = new Set(
     store.state.myTracks.map((t) => t.spotifyTrackId).filter(Boolean)
@@ -122,6 +141,25 @@ function openTrackFormModal({ track = null, onSaved }) {
             ${isEdit && track?.spotifyTrackId ? renderVerifiedPreview(track) : ''}
           </div>
 
+          <div class="field-group">
+            <label class="field-label" for="track-slot-select">Expected Set (Optional)</label>
+            <select id="track-slot-select" class="field-select">
+              <option value="">— Any set / Not sure —</option>
+              ${slots
+                .map(
+                  (s) => `
+                <option value="${s.id}" ${Number(initialSlotId) === s.id ? 'selected' : ''}>
+                  ${escapeHtml(s.startTime)} — ${escapeHtml(s.endTime)} · ${escapeHtml(s.artist)}
+                </option>
+              `
+                )
+                .join('')}
+            </select>
+            <div class="field-hint">
+              Pick whichever lineup artist you think will play this track (any artist can play any track — you still score whoever plays it).
+            </div>
+          </div>
+
           ${!isEdit && suggestions.length > 0
       ? `
             <div class="field-group">
@@ -170,6 +208,7 @@ function openTrackFormModal({ track = null, onSaved }) {
   const urlInput = root.querySelector('#track-spotify-url-input');
   const verifyBtn = root.querySelector('#track-verify-btn');
   const previewSlot = root.querySelector('#track-preview-slot');
+  const slotSelect = root.querySelector('#track-slot-select');
   const errorBox = root.querySelector('#track-modal-error');
   const submitBtn = root.querySelector('#track-modal-submit');
 
@@ -306,18 +345,22 @@ function openTrackFormModal({ track = null, onSaved }) {
     submitBtn.disabled = true;
     submitBtn.textContent = 'VERIFYING & SAVING...';
 
+    const rawSlotVal = slotSelect ? slotSelect.value.trim() : '';
+    const expectedSlotId = rawSlotVal ? Number(rawSlotVal) : null;
+
     try {
       if (isEdit) {
         await apiFetch(`/api/tracks/${track.id}`, {
           method: 'PUT',
-          body: { spotifyUrl },
+          body: { spotifyUrl, expectedSlotId },
         });
       } else {
         await apiFetch('/api/tracks', {
           method: 'POST',
-          body: { spotifyUrl },
+          body: { spotifyUrl, expectedSlotId },
         });
       }
+      store.setState({ timetable: null });
       close();
       await onSaved();
     } catch (err) {
@@ -329,6 +372,113 @@ function openTrackFormModal({ track = null, onSaved }) {
   });
 
   urlInput?.focus();
+}
+
+function openSlotSelectModal(track, { onSaved }) {
+  const root = document.getElementById('inspect-modal-root');
+  if (!root) return;
+
+  const slots = getAvailableSlots();
+  let keyHandler = null;
+  const close = () => {
+    if (keyHandler) {
+      document.removeEventListener('keydown', keyHandler);
+      keyHandler = null;
+    }
+    root.innerHTML = '';
+  };
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="slot-select-backdrop">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="slot-select-title">
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title" id="slot-select-title">WHICH SET PLAYS IT?</h3>
+            <div style="font-size:13px;color:var(--muted);">
+              ${escapeHtml(track.artist)} — ${escapeHtml(track.title)}
+            </div>
+          </div>
+          <button id="slot-select-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
+        </div>
+        <div id="slot-select-error" class="form-error" hidden></div>
+        <div class="slot-picker-list">
+          ${
+            track.expectedSlotId
+              ? `
+            <button type="button" class="slot-picker-option" data-choose-slot="">
+              <span class="slot-picker-time">CLEAR</span>
+              <span class="slot-picker-artist">No specific set selected</span>
+            </button>
+          `
+              : ''
+          }
+          ${
+            slots.length === 0
+              ? `
+            <div class="empty-state">
+              <div class="empty-state-title">LINEUP LOADING</div>
+              <p style="margin:0;">Sync once to load the Friday ORDER timetable.</p>
+            </div>
+          `
+              : slots
+                  .map((s) => {
+                    const isActive = Number(track.expectedSlotId) === s.id;
+                    return `
+                    <button
+                      type="button"
+                      class="slot-picker-option ${isActive ? 'slot-picker-option--active' : ''}"
+                      data-choose-slot="${s.id}"
+                    >
+                      <span class="slot-picker-time">${escapeHtml(s.startTime)} — ${escapeHtml(s.endTime)}</span>
+                      <span class="slot-picker-artist">${escapeHtml(s.artist)}</span>
+                    </button>
+                  `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    </div>
+  `;
+
+  root.querySelector('#slot-select-close')?.addEventListener('click', close);
+  root.querySelector('#slot-select-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'slot-select-backdrop') close();
+  });
+
+  keyHandler = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', keyHandler);
+
+  root.querySelectorAll('[data-choose-slot]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const errBox = root.querySelector('#slot-select-error');
+      const raw = btn.dataset.chooseSlot;
+      const expectedSlotId = raw ? Number(raw) : null;
+      const allBtns = root.querySelectorAll('[data-choose-slot]');
+      allBtns.forEach((b) => {
+        b.disabled = true;
+      });
+      try {
+        await apiFetch(`/api/tracks/${track.id}`, {
+          method: 'PUT',
+          body: { expectedSlotId },
+        });
+        store.setState({ timetable: null });
+        close();
+        await onSaved();
+      } catch (err) {
+        allBtns.forEach((b) => {
+          b.disabled = false;
+        });
+        if (errBox) {
+          errBox.textContent = err.message || 'Could not update set prediction.';
+          errBox.hidden = false;
+        }
+      }
+    });
+  });
 }
 
 function openDeleteConfirmModal(track, onDeleted) {
@@ -516,7 +666,7 @@ export function renderMyTracks(container, { refreshState }) {
 
   const modeDescription =
     effectiveMode === 'draft'
-      ? `Paste Spotify links for up to ${maxTracks} tracks you expect to hear at Thunderdome. When the event starts, switch to Game and tap a track whenever you hear it played live to score a point.`
+      ? `Paste Spotify links for up to ${maxTracks} tracks you expect to hear at Thunderdome, and optionally tag which set you think will play each one. Anyone can play any track — you still score whoever plays it.`
       : 'Hear one of your tracks being played live? Tap it below and confirm to score a point.';
 
   container.innerHTML = `
@@ -612,8 +762,19 @@ export function renderMyTracks(container, { refreshState }) {
                 </div>
 
                 <div class="track-actions-row">
-                  <div class="track-btn-group">
+                  <div class="track-btn-group" style="flex-wrap:wrap;">
                     ${playBtn}
+                    <button
+                      type="button"
+                      class="badge ${track.expectedSlot ? 'badge-yellow-outline' : 'badge-dark'} track-slot-btn"
+                      data-pick-slot="${track.id}"
+                    >
+                      ${
+                        track.expectedSlot
+                          ? `SET: ${escapeHtml(track.expectedSlot.artist)} · ${escapeHtml(track.expectedSlot.startTime)} ▾`
+                          : '+ PREDICT SET'
+                      }
+                    </button>
                   </div>
                   <div class="track-btn-group">
                     <button type="button" class="btn btn-dark btn-sm" data-edit-track="${track.id}">
@@ -677,9 +838,10 @@ export function renderMyTracks(container, { refreshState }) {
                       <div style="min-width:0;flex:1;">
                         <div class="track-artist">${escapeHtml(track.artist)}</div>
                         <div class="track-title">${escapeHtml(track.title)}</div>
-                        ${playBtn || isQueued
+                        ${playBtn || isQueued || track.expectedSlot
                 ? `
                           <div class="track-meta-row" style="margin-top:6px;">
+                            ${renderSetBadge(track.expectedSlot)}
                             ${playBtn}
                             ${isQueued
                   ? `<span class="badge badge-danger">SYNC QUEUED</span>`
@@ -723,6 +885,14 @@ export function renderMyTracks(container, { refreshState }) {
 
   bindPlayButtons(container, myTracks);
   syncPlayButtons();
+
+  container.querySelectorAll('[data-pick-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.pickSlot);
+      const track = myTracks.find((t) => t.id === id);
+      if (track) openSlotSelectModal(track, { onSaved: refreshState });
+    });
+  });
 
   container.querySelectorAll('[data-edit-track]').forEach((btn) => {
     btn.addEventListener('click', () => {

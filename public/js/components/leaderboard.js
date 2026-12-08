@@ -67,6 +67,9 @@ async function openPlayerModal(playerId, fallbackName) {
                     : safeUrl
                       ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
                       : '';
+                  const setBadge = t.expectedSlot
+                    ? `<span class="badge badge-dark">SET: ${escapeHtml(t.expectedSlot.artist)} · ${escapeHtml(t.expectedSlot.startTime)}</span>`
+                    : '';
                   return `
                   <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px;">
                     <div class="track-main">
@@ -76,8 +79,8 @@ async function openPlayerModal(playerId, fallbackName) {
                           <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
                           <div class="track-title" style="font-size:14px;">${escapeHtml(t.title)}</div>
                           ${
-                            playBtn
-                              ? `<div class="track-meta-row" style="margin-top:6px;">${playBtn}</div>`
+                            playBtn || setBadge
+                              ? `<div class="track-meta-row" style="margin-top:6px;">${setBadge}${playBtn}</div>`
                               : ''
                           }
                         </div>

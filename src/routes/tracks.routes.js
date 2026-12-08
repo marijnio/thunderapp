@@ -6,9 +6,30 @@ import {
   validateListenUrl,
 } from '../normalize.js';
 import { enrichTracks } from '../queries.js';
-import { resolveSpotifyTrack, SpotifyError } from '../spotify.js';
+import {
+  extractSpotifyTrackId,
+  resolveSpotifyTrack,
+  SpotifyError,
+} from '../spotify.js';
 
 export const MAX_TRACKS_PER_PLAYER = 15;
+
+function parseExpectedSlotId(db, rawValue) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') {
+    return { ok: true, slotId: null };
+  }
+  const slotId = Number(rawValue);
+  if (!Number.isInteger(slotId) || slotId <= 0) {
+    return { ok: false, error: 'Invalid lineup set ID' };
+  }
+  const exists = db
+    .prepare('SELECT id FROM timetable_slots WHERE id = ?')
+    .get(slotId);
+  if (!exists) {
+    return { ok: false, error: 'Selected lineup set not found' };
+  }
+  return { ok: true, slotId };
+}
 
 async function resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver) {
   let resolved;
@@ -99,6 +120,11 @@ export function createTracksRouter(
       });
     }
 
+    const parsedSlot = parseExpectedSlotId(db, req.body?.expectedSlotId);
+    if (!parsedSlot.ok) {
+      return res.status(400).json({ error: parsedSlot.error });
+    }
+
     const rawUrl =
       req.body?.spotifyUrl ?? req.body?.url ?? req.body?.listenUrl ?? '';
     let payload;
@@ -143,8 +169,8 @@ export function createTracksRouter(
 
       const info = db
         .prepare(
-          `INSERT INTO tracks (user_id, artist, title, listen_url, track_key, spotify_track_id, album_art_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO tracks (user_id, artist, title, listen_url, track_key, spotify_track_id, album_art_url, expected_slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           req.user.id,
@@ -153,7 +179,8 @@ export function createTracksRouter(
           payload.listenUrl,
           payload.trackKey,
           payload.spotifyTrackId,
-          payload.albumArtUrl
+          payload.albumArtUrl,
+          parsedSlot.slotId
         );
 
       const created = db
@@ -181,20 +208,54 @@ export function createTracksRouter(
     }
 
     const preExisting = db
-      .prepare('SELECT id FROM tracks WHERE id = ? AND user_id = ?')
+      .prepare('SELECT * FROM tracks WHERE id = ? AND user_id = ?')
       .get(trackId, req.user.id);
     if (!preExisting) {
       return res.status(404).json({ error: 'Track not found' });
     }
 
-    const rawUrl =
-      req.body?.spotifyUrl ?? req.body?.url ?? req.body?.listenUrl ?? '';
-    let payload;
-    try {
-      payload = await resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver);
-    } catch (err) {
-      const status = err instanceof SpotifyError ? err.statusCode : 400;
-      return res.status(status).json({ error: err.message });
+    const body = req.body ?? {};
+    const hasSlotField = Object.prototype.hasOwnProperty.call(
+      body,
+      'expectedSlotId'
+    );
+    let parsedSlot = { ok: true, slotId: preExisting.expected_slot_id ?? null };
+    if (hasSlotField) {
+      parsedSlot = parseExpectedSlotId(db, body.expectedSlotId);
+      if (!parsedSlot.ok) {
+        return res.status(400).json({ error: parsedSlot.error });
+      }
+    }
+
+    const hasUrlField =
+      body.spotifyUrl !== undefined ||
+      body.url !== undefined ||
+      body.listenUrl !== undefined;
+
+    if (!hasUrlField && !hasSlotField) {
+      return res
+        .status(400)
+        .json({ error: 'Provide a Spotify track URL or lineup set' });
+    }
+
+    const rawUrl = String(
+      body.spotifyUrl ?? body.url ?? body.listenUrl ?? ''
+    ).trim();
+    const urlUnchanged =
+      !hasUrlField ||
+      (rawUrl.length > 0 &&
+        (rawUrl === preExisting.listen_url ||
+          (preExisting.spotify_track_id &&
+            extractSpotifyTrackId(rawUrl) === preExisting.spotify_track_id)));
+
+    let payload = null;
+    if (!urlUnchanged) {
+      try {
+        payload = await resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver);
+      } catch (err) {
+        const status = err instanceof SpotifyError ? err.statusCode : 400;
+        return res.status(status).json({ error: err.message });
+      }
     }
 
     const result = db.transaction(() => {
@@ -212,35 +273,49 @@ export function createTracksRouter(
         return { status: 404, body: { error: 'Track not found' } };
       }
 
-      const duplicate = db
-        .prepare(
-          `SELECT id FROM tracks
-           WHERE user_id = ? AND id != ?
-             AND (track_key = ? OR (spotify_track_id != '' AND spotify_track_id = ?))`
-        )
-        .get(req.user.id, trackId, payload.trackKey, payload.spotifyTrackId);
-      if (duplicate) {
-        return {
-          status: 409,
-          body: { error: 'You already picked this track' },
-        };
-      }
+      const nextExpectedSlotId = hasSlotField
+        ? parsedSlot.slotId
+        : existing.expected_slot_id;
 
-      db.prepare(
-        `UPDATE tracks
-         SET artist = ?, title = ?, listen_url = ?, track_key = ?,
-             spotify_track_id = ?, album_art_url = ?, updated_at = datetime('now')
-         WHERE id = ? AND user_id = ?`
-      ).run(
-        payload.artist,
-        payload.title,
-        payload.listenUrl,
-        payload.trackKey,
-        payload.spotifyTrackId,
-        payload.albumArtUrl,
-        trackId,
-        req.user.id
-      );
+      if (payload) {
+        const duplicate = db
+          .prepare(
+            `SELECT id FROM tracks
+             WHERE user_id = ? AND id != ?
+               AND (track_key = ? OR (spotify_track_id != '' AND spotify_track_id = ?))`
+          )
+          .get(req.user.id, trackId, payload.trackKey, payload.spotifyTrackId);
+        if (duplicate) {
+          return {
+            status: 409,
+            body: { error: 'You already picked this track' },
+          };
+        }
+
+        db.prepare(
+          `UPDATE tracks
+           SET artist = ?, title = ?, listen_url = ?, track_key = ?,
+               spotify_track_id = ?, album_art_url = ?, expected_slot_id = ?,
+               updated_at = datetime('now')
+           WHERE id = ? AND user_id = ?`
+        ).run(
+          payload.artist,
+          payload.title,
+          payload.listenUrl,
+          payload.trackKey,
+          payload.spotifyTrackId,
+          payload.albumArtUrl,
+          nextExpectedSlotId,
+          trackId,
+          req.user.id
+        );
+      } else {
+        db.prepare(
+          `UPDATE tracks
+           SET expected_slot_id = ?, updated_at = datetime('now')
+           WHERE id = ? AND user_id = ?`
+        ).run(nextExpectedSlotId, trackId, req.user.id);
+      }
 
       const updated = db
         .prepare('SELECT * FROM tracks WHERE id = ?')
