@@ -25,7 +25,7 @@ export function showUndoToast({ artist, title, durationMs = 5000, onUndo }) {
         <div class="undo-toast-body">
           <div class="undo-toast-text">
             <div class="font-display" style="color:var(--yellow);font-size:17px;letter-spacing:0.05em;">
-              TRACK MARKED PLAYED (+1 PT)
+              HEARD IT! (+1 PT)
             </div>
             <div style="color:#fff;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;">
               ${escapeHtml(artist)} — ${escapeHtml(title)}

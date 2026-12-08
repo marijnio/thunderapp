@@ -3,7 +3,70 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import Database from 'better-sqlite3';
+import { initDb } from '../src/db.js';
 import { createApp } from '../src/server.js';
+import { parseSpotifyInput, SpotifyError } from '../src/spotify.js';
+
+const MOCK_TRACKS = {
+  '4cOdK2wGLETKBW3PvgPWqT': {
+    artist: 'Panic',
+    title: 'Cold As Ice',
+    albumArtUrl: 'https://i.scdn.co/image/coldasice',
+  },
+  '4cOdK2wGLETKBW3PvgPWqU': {
+    artist: 'panic',
+    title: 'Cold As Ice!',
+    albumArtUrl: 'https://i.scdn.co/image/coldasice2',
+  },
+  '5xYzK2wGLETKBW3PvgPWqT': {
+    artist: 'Promo',
+    title: 'Phreak Ya Speaka',
+    albumArtUrl: 'https://i.scdn.co/image/promo',
+  },
+  '6aBcK2wGLETKBW3PvgPWqT': {
+    artist: 'Temp',
+    title: 'To Delete',
+    albumArtUrl: 'https://i.scdn.co/image/temp1',
+  },
+  '7dEfK2wGLETKBW3PvgPWqT': {
+    artist: 'Temp2',
+    title: 'Updated',
+    albumArtUrl: 'https://i.scdn.co/image/temp2',
+  },
+};
+
+function makeFakeTrackId(n) {
+  return `99999999999999999999${String(n).padStart(2, '0')}`;
+}
+
+async function mockSpotifyResolver(rawUrl) {
+  const parsed = parseSpotifyInput(rawUrl);
+  const trackId = parsed.trackId;
+  if (!trackId) {
+    throw new SpotifyError('Short link not supported in mock', 400);
+  }
+  const canonicalUrl = `https://open.spotify.com/track/${trackId}`;
+  if (MOCK_TRACKS[trackId]) {
+    return {
+      spotifyTrackId: trackId,
+      canonicalUrl,
+      ...MOCK_TRACKS[trackId],
+    };
+  }
+  const numMatch = /^99999999999999999999(\d{2})$/.exec(trackId);
+  if (numMatch) {
+    const n = Number(numMatch[1]);
+    return {
+      spotifyTrackId: trackId,
+      canonicalUrl,
+      artist: `Artist ${n}`,
+      title: `Track ${n}`,
+      albumArtUrl: `https://i.scdn.co/image/track${n}`,
+    };
+  }
+  throw new SpotifyError('Spotify track not found.', 400);
+}
 
 function createHttpClient(baseUrl) {
   let cookieHeader = '';
@@ -88,6 +151,7 @@ async function bootServer(overrides = {}) {
     adminPassword: 'secret-password',
     eventDate: '2026-12-11',
     eventTimezone: 'Europe/Amsterdam',
+    spotifyResolver: mockSpotifyResolver,
     ...overrides,
   });
 
@@ -243,63 +307,105 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
     await p2.post('/api/auth/login', { username: 'Lotte', password: 'pass2' });
 
-    // Sander adds 15 tracks (15th succeeds, 16th fails)
+    // Verify Spotify resolve endpoint validates and returns metadata
+    const resolveBad = await p1.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://www.youtube.com/watch?v=123',
+    });
+    assert.equal(resolveBad.status, 400);
+
+    const resolveGood = await p1.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=share',
+    });
+    assert.equal(resolveGood.status, 200);
+    assert.equal(resolveGood.json.track.artist, 'Panic');
+    assert.equal(resolveGood.json.track.title, 'Cold As Ice');
+    assert.equal(
+      resolveGood.json.track.albumArtUrl,
+      'https://i.scdn.co/image/coldasice'
+    );
+
+    // Non-Spotify URL rejected when creating a track
+    const badCreate = await p1.post('/api/tracks', {
+      spotifyUrl: 'https://example.com/not-spotify',
+    });
+    assert.equal(badCreate.status, 400);
+
+    // Sander adds 15 tracks via Spotify URLs (15th succeeds, 16th fails)
     const sharedCreate = await p1.post('/api/tracks', {
-      artist: 'Panic',
-      title: 'Cold As Ice',
-      listenUrl: 'https://open.spotify.com/track/cold',
+      spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=xyz',
     });
     assert.equal(sharedCreate.status, 201);
+    assert.equal(sharedCreate.json.track.artist, 'Panic');
+    assert.equal(sharedCreate.json.track.title, 'Cold As Ice');
+    assert.equal(
+      sharedCreate.json.track.spotifyTrackId,
+      '4cOdK2wGLETKBW3PvgPWqT'
+    );
+    assert.equal(
+      sharedCreate.json.track.albumArtUrl,
+      'https://i.scdn.co/image/coldasice'
+    );
+    assert.equal(
+      sharedCreate.json.track.listenUrl,
+      'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT'
+    );
     const sanderSharedTrackId = sharedCreate.json.track.id;
 
-    // Duplicate same track for Sander rejected (409)
-    const dupP1 = await p1.post('/api/tracks', {
-      artist: 'PANIC!',
-      title: 'Cold as Ice',
+    // Duplicate same track for Sander rejected (409) by Spotify track ID or normalized artist/title
+    const dupP1ById = await p1.post('/api/tracks', {
+      spotifyUrl: 'spotify:track:4cOdK2wGLETKBW3PvgPWqT',
     });
-    assert.equal(dupP1.status, 409);
+    assert.equal(dupP1ById.status, 409);
+
+    const dupP1ByKey = await p1.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqU',
+    });
+    assert.equal(dupP1ByKey.status, 409);
 
     for (let i = 2; i <= 15; i++) {
       const r = await p1.post('/api/tracks', {
-        artist: `Artist ${i}`,
-        title: `Track ${i}`,
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(i)}`,
       });
       assert.equal(r.status, 201);
     }
 
     const overLimit = await p1.post('/api/tracks', {
-      artist: 'Extra',
-      title: 'Too Many',
+      spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(16)}`,
     });
     assert.equal(overLimit.status, 400);
 
     // Lotte picks the same track ("Panic" / "Cold As Ice") plus one unplayed Promo track
     const p2Shared = await p2.post('/api/tracks', {
-      artist: 'panic',
-      title: 'Cold As Ice!',
+      spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqU',
     });
     assert.equal(p2Shared.status, 201);
     assert.equal(p2Shared.json.track.pickedByCount, 2);
     assert.deepEqual(p2Shared.json.track.pickedByUsers.sort(), ['Lotte', 'Sander']);
 
     const p2Promo = await p2.post('/api/tracks', {
-      artist: 'Promo',
-      title: 'Phreak Ya Speaka',
+      spotifyUrl: 'https://open.spotify.com/track/5xYzK2wGLETKBW3PvgPWqT',
     });
     assert.equal(p2Promo.status, 201);
 
     // Edit & Delete works while unlocked
     const p2Temp = await p2.post('/api/tracks', {
-      artist: 'Temp',
-      title: 'To Delete',
+      spotifyUrl: 'https://open.spotify.com/track/6aBcK2wGLETKBW3PvgPWqT',
     });
     assert.equal(p2Temp.status, 201);
     const p2Edit = await p2.put(`/api/tracks/${p2Temp.json.track.id}`, {
-      artist: 'Temp2',
-      title: 'Updated',
+      spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
     assert.equal(p2Edit.status, 200);
     assert.equal(p2Edit.json.track.artist, 'Temp2');
+    assert.equal(p2Edit.json.track.title, 'Updated');
+    assert.equal(
+      p2Edit.json.track.spotifyTrackId,
+      '7dEfK2wGLETKBW3PvgPWqT'
+    );
+    assert.equal(
+      p2Edit.json.track.albumArtUrl,
+      'https://i.scdn.co/image/temp2'
+    );
     const p2Del = await p2.del(`/api/tracks/${p2Temp.json.track.id}`);
     assert.equal(p2Del.status, 200);
 
@@ -317,13 +423,11 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
 
     // Player edits are now blocked (403)
     const blockedEdit = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
-      artist: 'Promo',
-      title: 'Changed',
+      spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
     assert.equal(blockedEdit.status, 403);
     const blockedAdd = await p2.post('/api/tracks', {
-      artist: 'Drokz',
-      title: 'Blocked',
+      spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
     assert.equal(blockedAdd.status, 403);
 
@@ -353,13 +457,18 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(lottePoll.json.newEvents[0].username, 'Sander');
     assert.equal(lottePoll.json.newEvents[0].title, 'Cold As Ice');
 
-    // Inspect Sander's tracks via player inspection endpoint
+    // Inspect Sander's tracks via player inspection endpoint (includes Spotify metadata)
     const inspectSander = await p2.get(`/api/players/${createP1.json.user.id}/tracks`);
     assert.equal(inspectSander.status, 200);
     assert.equal(inspectSander.json.player.score, 1);
     assert.equal(inspectSander.json.tracks.length, 15);
+    const inspectedShared = inspectSander.json.tracks.find(
+      (t) => t.id === sanderSharedTrackId
+    );
+    assert.equal(inspectedShared.albumArtUrl, 'https://i.scdn.co/image/coldasice');
+    assert.equal(inspectedShared.spotifyTrackId, '4cOdK2wGLETKBW3PvgPWqT');
 
-    // Timetable returns 14 ORDER slots (including 02:00-02:30 ??? mystery slot) with matched group picks
+    // Timetable returns 14 ORDER slots (including 02:00-02:30 ??? mystery slot) with matched group picks & artwork
     const tt = await p2.get('/api/timetable');
     assert.equal(tt.status, 200);
     assert.equal(tt.json.slots.length, 14);
@@ -370,6 +479,14 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(panicSlot.matchingPicks.length, 1);
     assert.equal(panicSlot.matchingPicks[0].title, 'Cold As Ice');
     assert.equal(panicSlot.matchingPicks[0].playedCount, 1);
+    assert.equal(
+      panicSlot.matchingPicks[0].spotifyTrackId,
+      '4cOdK2wGLETKBW3PvgPWqT'
+    );
+    assert.equal(
+      panicSlot.matchingPicks[0].albumArtUrl,
+      'https://i.scdn.co/image/coldasice'
+    );
 
     const promoSlot = tt.json.slots.find((s) => s.artist === 'PROMO');
     assert.ok(promoSlot);
@@ -435,6 +552,49 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     assert.equal(delLotte.status, 200);
   } finally {
     await srv.stop();
+  }
+});
+
+test('initDb migrates legacy tracks table lacking spotify_track_id and album_art_url', () => {
+  const env = makeTempEnv();
+  try {
+    const dbPath = path.join(env.dataDir, 'legacy.db');
+    const legacy = new Database(dbPath);
+    legacy.exec(`
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'player',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE tracks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        artist TEXT NOT NULL,
+        title TEXT NOT NULL,
+        listen_url TEXT NOT NULL DEFAULT '',
+        track_key TEXT NOT NULL,
+        played INTEGER NOT NULL DEFAULT 0,
+        played_at TEXT,
+        played_event_id TEXT UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(user_id, track_key)
+      );
+    `);
+    legacy.close();
+
+    const migrated = initDb(dbPath);
+    const cols = migrated
+      .prepare('PRAGMA table_info(tracks)')
+      .all()
+      .map((c) => c.name);
+    assert.equal(cols.includes('spotify_track_id'), true);
+    assert.equal(cols.includes('album_art_url'), true);
+    migrated.close();
+  } finally {
+    env.cleanup();
   }
 });
 

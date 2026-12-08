@@ -1,3 +1,5 @@
+import { extractSpotifyTrackId } from './spotify.js';
+
 export function buildPickMap(db) {
   const rows = db
     .prepare(
@@ -28,6 +30,9 @@ export function mapTrackRow(row, pickMap) {
     artist: row.artist,
     title: row.title,
     listenUrl: row.listen_url || '',
+    spotifyTrackId:
+      row.spotify_track_id || extractSpotifyTrackId(row.listen_url),
+    albumArtUrl: row.album_art_url || '',
     trackKey: row.track_key,
     played: Boolean(row.played),
     playedAt: row.played_at || null,

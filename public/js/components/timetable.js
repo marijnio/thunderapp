@@ -6,6 +6,11 @@ import {
   getZonedParts,
   safeExternalUrl,
 } from '../utils.js';
+import {
+  bindPlayButtons,
+  renderTrackArt,
+  syncPlayButtons,
+} from './spotifyPlayer.js';
 
 const PX_PER_MIN = 2.0;
 const TOTAL_MINUTES = 660; // 20:00 -> 07:00
@@ -119,24 +124,28 @@ function openSlotPicksModal(slot) {
             ${picks
               .map((p) => {
                 const safeUrl = safeExternalUrl(p.listenUrl);
+                const playBtn = p.spotifyTrackId
+                  ? `<button type="button" class="badge badge-yellow-outline track-play-btn" data-play-spotify="${escapeHtml(p.spotifyTrackId)}">▶ SPOTIFY PREVIEW</button>`
+                  : safeUrl
+                    ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
+                    : '';
                 return `
                 <div class="track-card ${p.playedCount > 0 ? 'track-card--played' : ''}" style="padding:12px;">
                   <div class="track-main">
-                    <div style="min-width:0;">
-                      <div class="track-artist" style="font-size:19px;">${escapeHtml(p.artist)}</div>
-                      <div class="track-title">${escapeHtml(p.title)}</div>
+                    <div class="track-row-with-art" style="flex:1;">
+                      ${renderTrackArt(p, { size: 52 })}
+                      <div style="min-width:0;flex:1;">
+                        <div class="track-artist" style="font-size:19px;">${escapeHtml(p.artist)}</div>
+                        <div class="track-title">${escapeHtml(p.title)}</div>
+                      </div>
                     </div>
-                    ${p.playedCount > 0 ? `<span class="played-stamp" style="font-size:13px;">PLAYED</span>` : ''}
+                    ${p.playedCount > 0 ? `<span class="played-stamp" style="font-size:13px;">HEARD IT!</span>` : ''}
                   </div>
                   <div class="track-meta-row">
                     <span class="badge badge-dark">
                       ${escapeHtml(p.pickedByUsers.join(', '))}
                     </span>
-                    ${
-                      safeUrl
-                        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
-                        : ''
-                    }
+                    ${playBtn}
                   </div>
                 </div>
               `;
@@ -149,6 +158,8 @@ function openSlotPicksModal(slot) {
     </div>
   `;
 
+  bindPlayButtons(root, picks);
+  syncPlayButtons();
   const close = () => {
     root.innerHTML = '';
   };

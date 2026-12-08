@@ -3,6 +3,7 @@ import { getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
 import { matchArtistToTimetable } from '../normalize.js';
 import { buildLeaderboard, enrichTracks } from '../queries.js';
+import { extractSpotifyTrackId } from '../spotify.js';
 import { MAX_TRACKS_PER_PLAYER } from './tracks.routes.js';
 
 function getEventConfig(db, config) {
@@ -21,6 +22,8 @@ function getGroupSuggestions(db) {
          t.artist,
          t.title,
          t.listen_url AS listenUrl,
+         t.spotify_track_id AS spotifyTrackId,
+         t.album_art_url AS albumArtUrl,
          u.username
        FROM tracks t
        JOIN users u ON u.id = t.user_id
@@ -37,11 +40,23 @@ function getGroupSuggestions(db) {
         artist: row.artist,
         title: row.title,
         listenUrl: row.listenUrl || '',
+        spotifyTrackId:
+          row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl),
+        albumArtUrl: row.albumArtUrl || '',
         pickedByUsers: [],
       };
       grouped.set(row.trackKey, entry);
-    } else if (!entry.listenUrl && row.listenUrl) {
-      entry.listenUrl = row.listenUrl;
+    } else {
+      if (!entry.listenUrl && row.listenUrl) {
+        entry.listenUrl = row.listenUrl;
+      }
+      if (!entry.spotifyTrackId) {
+        entry.spotifyTrackId =
+          row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl);
+      }
+      if (!entry.albumArtUrl && row.albumArtUrl) {
+        entry.albumArtUrl = row.albumArtUrl;
+      }
     }
     if (!entry.pickedByUsers.includes(row.username)) {
       entry.pickedByUsers.push(row.username);
@@ -158,7 +173,9 @@ export function createGameRouter(db, config, { requireAuth }) {
 
     const allTrackRows = db
       .prepare(
-        `SELECT t.track_key AS trackKey, t.artist, t.title, t.listen_url AS listenUrl, t.played, u.username
+        `SELECT t.track_key AS trackKey, t.artist, t.title, t.listen_url AS listenUrl,
+                t.spotify_track_id AS spotifyTrackId, t.album_art_url AS albumArtUrl,
+                t.played, u.username
          FROM tracks t
          JOIN users u ON u.id = t.user_id
          ORDER BY t.artist COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC`
@@ -174,12 +191,24 @@ export function createGameRouter(db, config, { requireAuth }) {
           artist: row.artist,
           title: row.title,
           listenUrl: row.listenUrl || '',
+          spotifyTrackId:
+            row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl),
+          albumArtUrl: row.albumArtUrl || '',
           pickedByUsers: [],
           playedByUsers: [],
         };
         grouped.set(row.trackKey, item);
-      } else if (!item.listenUrl && row.listenUrl) {
-        item.listenUrl = row.listenUrl;
+      } else {
+        if (!item.listenUrl && row.listenUrl) {
+          item.listenUrl = row.listenUrl;
+        }
+        if (!item.spotifyTrackId) {
+          item.spotifyTrackId =
+            row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl);
+        }
+        if (!item.albumArtUrl && row.albumArtUrl) {
+          item.albumArtUrl = row.albumArtUrl;
+        }
       }
       if (!item.pickedByUsers.includes(row.username)) {
         item.pickedByUsers.push(row.username);
@@ -202,6 +231,8 @@ export function createGameRouter(db, config, { requireAuth }) {
               artist: track.artist,
               title: track.title,
               listenUrl: track.listenUrl,
+              spotifyTrackId: track.spotifyTrackId,
+              albumArtUrl: track.albumArtUrl,
               pickedByCount: track.pickedByUsers.length,
               pickedByUsers: track.pickedByUsers,
               playedCount: track.playedByUsers.length,

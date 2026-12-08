@@ -1,14 +1,6 @@
 import { store } from '../state.js';
 import { escapeHtml } from '../utils.js';
 
-const SLOGANS = [
-  'HAKKEN! +1 POINT',
-  'STAMPEN! +1 POINT',
-  'NO MERCY! +1 POINT',
-  '180 BPM! +1 POINT',
-  'PURE GABBER! +1 POINT',
-];
-
 let lastMemeUrl = null;
 let keyHandler = null;
 
@@ -38,7 +30,6 @@ export function showMemeModal({ artist, title }) {
   const root = document.getElementById('meme-modal-root');
   if (!root) return;
 
-  const slogan = SLOGANS[Math.floor(Math.random() * SLOGANS.length)];
   const memeUrl = pickRandomMeme(store.state.memes);
 
   const fallbackMarkup = `
@@ -50,8 +41,8 @@ export function showMemeModal({ artist, title }) {
   `;
 
   root.innerHTML = `
-    <div class="meme-overlay" id="meme-backdrop" role="dialog" aria-modal="true" aria-label="Track played celebration">
-      <div class="meme-kicker">${escapeHtml(slogan)}</div>
+    <div class="meme-overlay" id="meme-backdrop" role="dialog" aria-modal="true" aria-label="Track heard celebration">
+      <div class="meme-kicker">+1 POINT</div>
       <div class="meme-frame" id="meme-frame">
         ${
           memeUrl

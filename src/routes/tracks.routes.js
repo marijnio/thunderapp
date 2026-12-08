@@ -6,35 +6,66 @@ import {
   validateListenUrl,
 } from '../normalize.js';
 import { enrichTracks } from '../queries.js';
+import { resolveSpotifyTrack, SpotifyError } from '../spotify.js';
 
 export const MAX_TRACKS_PER_PLAYER = 15;
 
-function parseTrackPayload(body) {
-  const artist = String(body?.artist ?? '').trim();
-  const title = String(body?.title ?? '').trim();
-
-  if (!artist || !title) {
-    throw new Error('Artist and Track Title are required');
-  }
-  if (artist.length > 120) {
-    throw new Error('Artist must be 120 characters or less');
-  }
-  if (title.length > 160) {
-    throw new Error('Track Title must be 160 characters or less');
-  }
-  if (!normalizeText(artist) || !normalizeText(title)) {
-    throw new Error('Artist and Track Title must contain letters or numbers');
+async function resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver) {
+  let resolved;
+  try {
+    resolved = await spotifyResolver(rawUrl);
+  } catch (err) {
+    if (err instanceof SpotifyError) {
+      throw err;
+    }
+    throw new SpotifyError(
+      err?.message || 'Could not verify Spotify track URL.',
+      502
+    );
   }
 
-  const listenUrl = validateListenUrl(body?.listenUrl ?? '');
+  const artist = String(resolved?.artist ?? '').trim().slice(0, 120);
+  const title = String(resolved?.title ?? '').trim().slice(0, 160);
+  if (!artist || !title || !normalizeText(artist) || !normalizeText(title)) {
+    throw new SpotifyError(
+      'Could not read track artist and title from Spotify.',
+      502
+    );
+  }
+
+  const listenUrl = validateListenUrl(resolved?.canonicalUrl || '');
+  const spotifyTrackId = String(resolved?.spotifyTrackId ?? '').trim();
+  const albumArtUrl = String(resolved?.albumArtUrl ?? '').trim();
   const trackKey = normalizeTrackKey(artist, title);
 
-  return { artist, title, listenUrl, trackKey };
+  return {
+    artist,
+    title,
+    listenUrl,
+    spotifyTrackId,
+    albumArtUrl,
+    trackKey,
+  };
 }
 
-export function createTracksRouter(db, { requireAuth }) {
+export function createTracksRouter(
+  db,
+  { requireAuth },
+  { spotifyResolver = resolveSpotifyTrack } = {}
+) {
   const router = Router();
   router.use(requireAuth);
+
+  router.post('/spotify/resolve', async (req, res) => {
+    const rawUrl = req.body?.spotifyUrl ?? req.body?.url ?? '';
+    try {
+      const track = await spotifyResolver(rawUrl);
+      return res.json({ track });
+    } catch (err) {
+      const status = err instanceof SpotifyError ? err.statusCode : 502;
+      return res.status(status).json({ error: err.message });
+    }
+  });
 
   router.get('/mine', (req, res) => {
     const rows = db
@@ -52,12 +83,30 @@ export function createTracksRouter(db, { requireAuth }) {
     });
   });
 
-  router.post('/', (req, res) => {
+  router.post('/', async (req, res) => {
+    if (getSetting(db, 'draft_locked', '0') === '1') {
+      return res.status(403).json({
+        error: 'Track editing is locked because the event has started',
+      });
+    }
+
+    const preCount = db
+      .prepare('SELECT COUNT(*) AS cnt FROM tracks WHERE user_id = ?')
+      .get(req.user.id).cnt;
+    if (preCount >= MAX_TRACKS_PER_PLAYER) {
+      return res.status(400).json({
+        error: `Maximum of ${MAX_TRACKS_PER_PLAYER} tracks reached`,
+      });
+    }
+
+    const rawUrl =
+      req.body?.spotifyUrl ?? req.body?.url ?? req.body?.listenUrl ?? '';
     let payload;
     try {
-      payload = parseTrackPayload(req.body);
+      payload = await resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver);
     } catch (err) {
-      return res.status(400).json({ error: err.message });
+      const status = err instanceof SpotifyError ? err.statusCode : 400;
+      return res.status(status).json({ error: err.message });
     }
 
     const result = db.transaction(() => {
@@ -80,9 +129,11 @@ export function createTracksRouter(db, { requireAuth }) {
 
       const duplicate = db
         .prepare(
-          'SELECT id FROM tracks WHERE user_id = ? AND track_key = ?'
+          `SELECT id FROM tracks
+           WHERE user_id = ?
+             AND (track_key = ? OR (spotify_track_id != '' AND spotify_track_id = ?))`
         )
-        .get(req.user.id, payload.trackKey);
+        .get(req.user.id, payload.trackKey, payload.spotifyTrackId);
       if (duplicate) {
         return {
           status: 409,
@@ -92,15 +143,17 @@ export function createTracksRouter(db, { requireAuth }) {
 
       const info = db
         .prepare(
-          `INSERT INTO tracks (user_id, artist, title, listen_url, track_key)
-           VALUES (?, ?, ?, ?, ?)`
+          `INSERT INTO tracks (user_id, artist, title, listen_url, track_key, spotify_track_id, album_art_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           req.user.id,
           payload.artist,
           payload.title,
           payload.listenUrl,
-          payload.trackKey
+          payload.trackKey,
+          payload.spotifyTrackId,
+          payload.albumArtUrl
         );
 
       const created = db
@@ -115,17 +168,33 @@ export function createTracksRouter(db, { requireAuth }) {
     return res.status(result.status).json(result.body);
   });
 
-  router.put('/:id', (req, res) => {
+  router.put('/:id', async (req, res) => {
     const trackId = Number(req.params.id);
     if (!Number.isInteger(trackId) || trackId <= 0) {
       return res.status(400).json({ error: 'Invalid track ID' });
     }
 
+    if (getSetting(db, 'draft_locked', '0') === '1') {
+      return res.status(403).json({
+        error: 'Track editing is locked because the event has started',
+      });
+    }
+
+    const preExisting = db
+      .prepare('SELECT id FROM tracks WHERE id = ? AND user_id = ?')
+      .get(trackId, req.user.id);
+    if (!preExisting) {
+      return res.status(404).json({ error: 'Track not found' });
+    }
+
+    const rawUrl =
+      req.body?.spotifyUrl ?? req.body?.url ?? req.body?.listenUrl ?? '';
     let payload;
     try {
-      payload = parseTrackPayload(req.body);
+      payload = await resolveAndValidateSpotifyTrack(rawUrl, spotifyResolver);
     } catch (err) {
-      return res.status(400).json({ error: err.message });
+      const status = err instanceof SpotifyError ? err.statusCode : 400;
+      return res.status(status).json({ error: err.message });
     }
 
     const result = db.transaction(() => {
@@ -145,9 +214,11 @@ export function createTracksRouter(db, { requireAuth }) {
 
       const duplicate = db
         .prepare(
-          'SELECT id FROM tracks WHERE user_id = ? AND track_key = ? AND id != ?'
+          `SELECT id FROM tracks
+           WHERE user_id = ? AND id != ?
+             AND (track_key = ? OR (spotify_track_id != '' AND spotify_track_id = ?))`
         )
-        .get(req.user.id, payload.trackKey, trackId);
+        .get(req.user.id, trackId, payload.trackKey, payload.spotifyTrackId);
       if (duplicate) {
         return {
           status: 409,
@@ -157,13 +228,16 @@ export function createTracksRouter(db, { requireAuth }) {
 
       db.prepare(
         `UPDATE tracks
-         SET artist = ?, title = ?, listen_url = ?, track_key = ?, updated_at = datetime('now')
+         SET artist = ?, title = ?, listen_url = ?, track_key = ?,
+             spotify_track_id = ?, album_art_url = ?, updated_at = datetime('now')
          WHERE id = ? AND user_id = ?`
       ).run(
         payload.artist,
         payload.title,
         payload.listenUrl,
         payload.trackKey,
+        payload.spotifyTrackId,
+        payload.albumArtUrl,
         trackId,
         req.user.id
       );

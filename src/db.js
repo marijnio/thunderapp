@@ -37,6 +37,8 @@ export function initDb(dbPath) {
       artist TEXT NOT NULL,
       title TEXT NOT NULL,
       listen_url TEXT NOT NULL DEFAULT '',
+      spotify_track_id TEXT NOT NULL DEFAULT '',
+      album_art_url TEXT NOT NULL DEFAULT '',
       track_key TEXT NOT NULL,
       played INTEGER NOT NULL DEFAULT 0 CHECK (played IN (0, 1)),
       played_at TEXT,
@@ -74,6 +76,20 @@ export function initDb(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_tracks_key ON tracks(track_key);
     CREATE INDEX IF NOT EXISTS idx_score_events_id ON score_events(id);
   `);
+
+  const trackColumns = new Set(
+    db.prepare('PRAGMA table_info(tracks)').all().map((col) => col.name)
+  );
+  if (!trackColumns.has('spotify_track_id')) {
+    db.exec(
+      "ALTER TABLE tracks ADD COLUMN spotify_track_id TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!trackColumns.has('album_art_url')) {
+    db.exec(
+      "ALTER TABLE tracks ADD COLUMN album_art_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
 
   return db;
 }

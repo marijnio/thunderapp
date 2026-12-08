@@ -67,6 +67,14 @@ test('matchArtistToTimetable handles VS sets, live tags, and avoids false positi
     matchArtistToTimetable('Tha Playah & Evil Activities', 'THA PLAYAH'),
     true
   );
+  assert.equal(
+    matchArtistToTimetable('Tha Playah, Evil Activities', 'THA PLAYAH'),
+    true
+  );
+  assert.equal(
+    matchArtistToTimetable('Panic, The Darkraver', 'PANIC VS. THE DARKRAVER'),
+    true
+  );
   assert.equal(matchArtistToTimetable('Promo', 'PUBLIC DOMAIN'), false);
   assert.equal(matchArtistToTimetable('Neophyte', 'PROMO'), false);
 });

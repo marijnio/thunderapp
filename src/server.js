@@ -48,7 +48,12 @@ export function createApp(configOverrides = {}) {
   });
 
   app.use('/api/auth', createAuthRouter(db, config, authMiddleware));
-  app.use('/api/tracks', createTracksRouter(db, authMiddleware));
+  app.use(
+    '/api/tracks',
+    createTracksRouter(db, authMiddleware, {
+      spotifyResolver: configOverrides.spotifyResolver,
+    })
+  );
   app.use('/api/admin', createAdminRouter(db, config, authMiddleware));
   app.use('/api', createGameRouter(db, config, authMiddleware));
 

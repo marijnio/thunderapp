@@ -1,6 +1,7 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import { escapeHtml } from '../utils.js';
+import { renderTrackArt } from './spotifyPlayer.js';
 
 let adminFilterUserId = '';
 let adminPlayedOnly = true;
@@ -248,7 +249,7 @@ export async function renderAdmin(container, { refreshState }) {
                 }
               </div>
               <div style="font-size:12px;color:var(--muted);">
-                ${u.trackCount} tracks · ${u.playedCount} played
+                ${u.trackCount} tracks · ${u.playedCount} heard
               </div>
             </div>
             <div class="track-btn-group">
@@ -271,7 +272,7 @@ export async function renderAdmin(container, { refreshState }) {
         .join('')}
     </div>
 
-    <h2 class="section-heading">PLAYED OVERRIDE (${tracks.length})</h2>
+    <h2 class="section-heading">HEARD OVERRIDE (${tracks.length})</h2>
     <div class="form-card" style="margin-bottom:10px;padding:12px;">
       <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;">
         <select id="admin-track-player-filter" class="field-select" style="min-height:42px;">
@@ -287,7 +288,7 @@ export async function renderAdmin(container, { refreshState }) {
             .join('')}
         </select>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;text-transform:uppercase;">
-          <span>Played Only</span>
+          <span>Heard Only</span>
           <span class="td-switch">
             <input id="admin-played-only-toggle" type="checkbox" ${adminPlayedOnly ? 'checked' : ''} />
             <span class="td-switch-track"></span>
@@ -301,7 +302,7 @@ export async function renderAdmin(container, { refreshState }) {
         ? `
       <div class="empty-state">
         <div class="empty-state-title">NO MATCHING TRACKS</div>
-        <p style="margin:0;">Toggle off "Played Only" to view or override unplayed tracks.</p>
+        <p style="margin:0;">Toggle off "Heard Only" to view or override unheard tracks.</p>
       </div>
     `
         : `
@@ -311,10 +312,13 @@ export async function renderAdmin(container, { refreshState }) {
             (t) => `
           <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px 14px;">
             <div class="track-main">
-              <div style="min-width:0;">
-                <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.username)}</div>
-                <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
-                <div class="track-title">${escapeHtml(t.title)}</div>
+              <div class="track-row-with-art" style="flex:1;">
+                ${renderTrackArt(t, { size: 44 })}
+                <div style="min-width:0;flex:1;">
+                  <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.username)}</div>
+                  <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
+                  <div class="track-title">${escapeHtml(t.title)}</div>
+                </div>
               </div>
               <button
                 type="button"
@@ -322,7 +326,7 @@ export async function renderAdmin(container, { refreshState }) {
                 data-override-track="${t.id}"
                 data-next-played="${t.played ? '0' : '1'}"
               >
-                ${t.played ? 'UNDO PLAYED' : 'MARK PLAYED'}
+                ${t.played ? 'UNDO HEARD' : 'MARK HEARD'}
               </button>
             </div>
           </div>

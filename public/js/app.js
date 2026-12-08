@@ -13,6 +13,7 @@ import { renderLogin } from './components/login.js';
 import { renderMyTracks } from './components/myTracks.js';
 import { dismissUndoToast, enqueueScoreBanners } from './components/notifications.js';
 import { renderFloorplan, stopFloorplan } from './components/floorplan.js';
+import { closeSpotifyPlayer } from './components/spotifyPlayer.js';
 import { renderTimetable, stopTimetableClock } from './components/timetable.js';
 import { store } from './state.js';
 import { escapeHtml } from './utils.js';
@@ -217,6 +218,7 @@ function renderShell(state) {
       stopPolling();
       stopTimetableClock();
       stopFloorplan();
+      closeSpotifyPlayer();
       dismissUndoToast();
       clearQueue();
       try {
@@ -276,6 +278,7 @@ async function init() {
     stopPolling();
     stopTimetableClock();
     stopFloorplan();
+    closeSpotifyPlayer();
     dismissUndoToast();
     store.reset();
   });

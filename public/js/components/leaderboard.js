@@ -1,6 +1,11 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import { escapeHtml, safeExternalUrl } from '../utils.js';
+import {
+  bindPlayButtons,
+  renderTrackArt,
+  syncPlayButtons,
+} from './spotifyPlayer.js';
 
 async function openPlayerModal(playerId, fallbackName) {
   const root = document.getElementById('inspect-modal-root');
@@ -57,24 +62,27 @@ async function openPlayerModal(playerId, fallbackName) {
               ${tracks
                 .map((t) => {
                   const safeUrl = safeExternalUrl(t.listenUrl);
+                  const playBtn = t.spotifyTrackId
+                    ? `<button type="button" class="badge badge-yellow-outline track-play-btn" data-play-spotify="${escapeHtml(t.spotifyTrackId)}">▶ SPOTIFY PREVIEW</button>`
+                    : safeUrl
+                      ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
+                      : '';
                   return `
                   <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px;">
                     <div class="track-main">
-                      <div style="min-width:0;">
-                        <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
-                        <div class="track-title" style="font-size:14px;">${escapeHtml(t.title)}</div>
+                      <div class="track-row-with-art" style="flex:1;">
+                        ${renderTrackArt(t, { size: 52 })}
+                        <div style="min-width:0;flex:1;">
+                          <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
+                          <div class="track-title" style="font-size:14px;">${escapeHtml(t.title)}</div>
+                          ${
+                            playBtn
+                              ? `<div class="track-meta-row" style="margin-top:6px;">${playBtn}</div>`
+                              : ''
+                          }
+                        </div>
                       </div>
-                      ${t.played ? `<span class="played-stamp" style="font-size:14px;">PLAYED</span>` : ''}
-                    </div>
-                    <div class="track-meta-row">
-                      <span class="badge ${t.pickedByCount > 1 ? 'badge-yellow' : 'badge-dark'}">
-                        PICKED BY ${t.pickedByCount}
-                      </span>
-                      ${
-                        safeUrl
-                          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
-                          : ''
-                      }
+                      ${t.played ? `<span class="played-stamp" style="font-size:14px;">HEARD IT!</span>` : ''}
                     </div>
                   </div>
                 `;
@@ -87,6 +95,8 @@ async function openPlayerModal(playerId, fallbackName) {
       </div>
     `;
 
+    bindPlayButtons(root, tracks);
+    syncPlayButtons();
     root.querySelector('#player-modal-close')?.addEventListener('click', close);
     root.querySelector('#player-modal-backdrop')?.addEventListener('click', (e) => {
       if (e.target.id === 'player-modal-backdrop') close();
