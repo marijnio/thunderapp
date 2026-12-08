@@ -1,3 +1,4 @@
+import { avatarUrlFromFile } from './avatars.js';
 import { getMaxTracks } from './db.js';
 import { extractSpotifyTrackId } from './spotify.js';
 
@@ -92,6 +93,7 @@ export function buildLeaderboard(db) {
          u.id,
          u.username,
          u.role,
+         u.avatar_file AS avatarFile,
          COUNT(t.id) AS totalTracks,
          COALESCE(SUM(CASE WHEN t.played = 1 THEN 1 ELSE 0 END), 0) AS score,
          MAX(CASE WHEN t.played = 1 THEN t.played_at ELSE NULL END) AS lastScoredAt
@@ -115,10 +117,37 @@ export function buildLeaderboard(db) {
       id: row.id,
       username: row.username,
       role: row.role,
+      avatarUrl: avatarUrlFromFile(row.avatarFile),
       score: row.score,
       totalTracks: row.totalTracks,
       maxTracks,
       lastScoredAt: row.lastScoredAt || null,
     };
   });
+}
+
+export function listMapMarkers(db) {
+  const rows = db
+    .prepare(
+      `SELECT
+         m.user_id AS userId,
+         u.username,
+         u.avatar_file AS avatarFile,
+         m.x,
+         m.y,
+         m.updated_at AS updatedAt
+       FROM map_markers m
+       JOIN users u ON u.id = m.user_id
+       ORDER BY m.updated_at DESC, u.username COLLATE NOCASE ASC`
+    )
+    .all();
+
+  return rows.map((row) => ({
+    userId: row.userId,
+    username: row.username,
+    avatarUrl: avatarUrlFromFile(row.avatarFile),
+    x: row.x,
+    y: row.y,
+    updatedAt: row.updatedAt,
+  }));
 }

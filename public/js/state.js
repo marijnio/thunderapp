@@ -19,6 +19,7 @@ const initialState = {
   groupSuggestions: [],
   timetableSlots: [],
   memes: [],
+  mapMarkers: [],
   timetable: null,
   latestEventId: null,
   pendingQueueCount: 0,
@@ -55,6 +56,7 @@ export const store = {
         timetableSlots,
         timetable,
         memes,
+        mapMarkers,
       } = this.state;
       if (!user) return;
       localStorage.setItem(
@@ -70,6 +72,7 @@ export const store = {
           timetableSlots,
           timetable,
           memes,
+          mapMarkers,
         })
       );
     } catch {
@@ -98,6 +101,7 @@ export const store = {
             : [],
           timetable: parsed.timetable || null,
           memes: Array.isArray(parsed.memes) ? parsed.memes : [],
+          mapMarkers: Array.isArray(parsed.mapMarkers) ? parsed.mapMarkers : [],
           trackMode: parsed.draftLocked ? 'rave' : this.state.trackMode,
         });
       }

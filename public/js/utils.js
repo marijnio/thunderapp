@@ -90,3 +90,47 @@ export function addDaysYmd(ymd, deltaDays) {
   const dd = String(dt.getUTCDate()).padStart(2, '0');
   return `${yy}-${mm}-${dd}`;
 }
+
+const AVATAR_PALETTE = [
+  '#d946ef',
+  '#06b6d4',
+  '#f97316',
+  '#22c55e',
+  '#a855f7',
+  '#3b82f6',
+  '#ef4444',
+  '#14b8a6',
+];
+
+export function getUserInitials(username) {
+  const trimmed = String(username ?? '').trim();
+  if (!trimmed) return '?';
+  const parts = trimmed.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
+export function getAvatarColor(username) {
+  const str = String(username ?? '');
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
+
+export function formatRelativeTime(isoStr, nowMs = Date.now()) {
+  if (!isoStr) return '';
+  const ts = new Date(isoStr).getTime();
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 45) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}

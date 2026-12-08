@@ -1,6 +1,7 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import { escapeHtml } from '../utils.js';
+import { renderAvatar } from './avatar.js';
 import { renderTrackArt } from './spotifyPlayer.js';
 
 let adminFilterUserId = '';
@@ -281,17 +282,25 @@ export async function renderAdmin(container, { refreshState }) {
           (u) => `
         <div class="track-card" style="padding:12px 14px;">
           <div class="track-main">
-            <div>
-              <div class="track-artist" style="font-size:21px;">
-                ${escapeHtml(u.username)}
-                ${
-                  u.role === 'admin'
-                    ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">ADMIN</span>`
-                    : ''
-                }
-              </div>
-              <div style="font-size:12px;color:var(--muted);">
-                ${u.trackCount} tracks · ${u.playedCount} heard
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              ${renderAvatar({
+                username: u.username,
+                avatarUrl: u.avatarUrl || '',
+                size: 36,
+                isMe: Boolean(currentUser && u.id === currentUser.id),
+              })}
+              <div style="min-width:0;">
+                <div class="track-artist" style="font-size:21px;">
+                  ${escapeHtml(u.username)}
+                  ${
+                    u.role === 'admin'
+                      ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">ADMIN</span>`
+                      : ''
+                  }
+                </div>
+                <div style="font-size:12px;color:var(--muted);">
+                  ${u.trackCount} tracks · ${u.playedCount} heard
+                </div>
               </div>
             </div>
             <div class="track-btn-group">

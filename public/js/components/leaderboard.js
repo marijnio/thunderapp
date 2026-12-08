@@ -1,6 +1,7 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import { escapeHtml, safeExternalUrl } from '../utils.js';
+import { renderAvatar } from './avatar.js';
 import {
   bindPlayButtons,
   renderTrackArt,
@@ -40,10 +41,18 @@ async function openPlayerModal(playerId, fallbackName) {
       <div class="modal-backdrop" id="player-modal-backdrop">
         <div class="modal-panel" role="dialog" aria-modal="true">
           <div class="modal-header">
-            <div>
-              <h3 class="modal-title">${escapeHtml(player.username)}</h3>
-              <div class="font-mono" style="font-size:13px;color:var(--yellow);">
-                SCORE ${player.score} / ${player.maxTracks} · ${player.totalTracks} PICKED
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              ${renderAvatar({
+                username: player.username,
+                avatarUrl: player.avatarUrl || '',
+                size: 42,
+                isMe: store.state.user?.id === player.id,
+              })}
+              <div style="min-width:0;">
+                <h3 class="modal-title">${escapeHtml(player.username)}</h3>
+                <div class="font-mono" style="font-size:13px;color:var(--yellow);">
+                  SCORE ${player.score} / ${player.maxTracks} · ${player.totalTracks} PICKED
+                </div>
               </div>
             </div>
             <button id="player-modal-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
@@ -159,6 +168,12 @@ export function renderLeaderboard(container) {
                   <span class="leader-rank ${player.rank === 1 && player.score > 0 ? 'leader-rank--top' : ''}">
                     #${player.rank}
                   </span>
+                  ${renderAvatar({
+                    username: player.username,
+                    avatarUrl: player.avatarUrl || '',
+                    size: 36,
+                    isMe,
+                  })}
                   <div style="min-width:0;">
                     <div class="leader-name">
                       ${escapeHtml(player.username)}

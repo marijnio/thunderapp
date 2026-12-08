@@ -12,6 +12,11 @@ export function loadConfig(overrides = {}) {
   const memesDir = path.resolve(
     overrides.memesDir ?? process.env.MEMES_DIR ?? path.join(ROOT_DIR, 'memes')
   );
+  const avatarsDir = path.resolve(
+    overrides.avatarsDir ??
+      process.env.AVATARS_DIR ??
+      path.join(dataDir, 'avatars')
+  );
   const starterMemesDir = path.resolve(
     overrides.starterMemesDir ??
       process.env.STARTER_MEMES_DIR ??
@@ -32,6 +37,7 @@ export function loadConfig(overrides = {}) {
       overrides.dbPath ?? path.join(dataDir, 'thunderapp.db')
     ),
     memesDir,
+    avatarsDir,
     starterMemesDir,
     usersFile,
     adminUsername:

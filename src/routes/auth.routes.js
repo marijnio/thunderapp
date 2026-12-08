@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { avatarUrlFromFile } from '../avatars.js';
 import {
   clearSessionCookie,
   createSession,
@@ -23,7 +24,7 @@ export function createAuthRouter(db, config, { requireAuth }) {
 
     const user = db
       .prepare(
-        'SELECT id, username, password_hash, role FROM users WHERE username = ?'
+        'SELECT id, username, password_hash, role, avatar_file FROM users WHERE username = ?'
       )
       .get(username);
 
@@ -39,6 +40,7 @@ export function createAuthRouter(db, config, { requireAuth }) {
         id: user.id,
         username: user.username,
         role: user.role,
+        avatarUrl: avatarUrlFromFile(user.avatar_file),
       },
     });
   });

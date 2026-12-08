@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { avatarUrlFromFile } from './avatars.js';
 
 export const SESSION_COOKIE = 'thunderapp_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,7 +39,7 @@ export function getSessionUser(db, token) {
   if (!token || typeof token !== 'string') return null;
   const row = db
     .prepare(
-      `SELECT s.token, s.expires_at, u.id, u.username, u.role
+      `SELECT s.token, s.expires_at, u.id, u.username, u.role, u.avatar_file
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token = ?`
@@ -56,6 +57,7 @@ export function getSessionUser(db, token) {
     id: row.id,
     username: row.username,
     role: row.role,
+    avatarUrl: avatarUrlFromFile(row.avatar_file),
   };
 }
 

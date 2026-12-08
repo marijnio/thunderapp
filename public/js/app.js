@@ -8,11 +8,16 @@ import {
   startQueueWorker,
 } from './api.js';
 import { renderAdmin } from './components/admin.js';
+import { openAvatarModal, renderAvatar } from './components/avatar.js';
 import { renderLeaderboard } from './components/leaderboard.js';
 import { renderLogin } from './components/login.js';
 import { renderMyTracks } from './components/myTracks.js';
 import { dismissUndoToast, enqueueScoreBanners } from './components/notifications.js';
-import { renderFloorplan, stopFloorplan } from './components/floorplan.js';
+import {
+  renderFloorplan,
+  stopFloorplan,
+  updateFloorplanMarkers,
+} from './components/floorplan.js';
 import { closeSpotifyPlayer } from './components/spotifyPlayer.js';
 import { renderTimetable, stopTimetableClock } from './components/timetable.js';
 import { store } from './state.js';
@@ -21,6 +26,7 @@ import { escapeHtml } from './utils.js';
 const POLL_INTERVAL_MS = 12000;
 let pollTimer = null;
 let lastRenderedSignature = '';
+let lastRenderedAvatarUrl = '';
 
 const ICONS = {
   tracks: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
@@ -74,8 +80,13 @@ async function pollState() {
     const prevLocked = store.state.draftLocked;
     const nextTrackMode =
       data.draftLocked && !prevLocked ? 'rave' : store.state.trackMode;
+    const nextUser =
+      data.user && store.state.user && data.user.id === store.state.user.id
+        ? { ...store.state.user, avatarUrl: data.user.avatarUrl || '' }
+        : store.state.user;
 
     store.setState({
+      user: nextUser,
       draftLocked: Boolean(data.draftLocked),
       liveMode: Boolean(data.liveMode),
       maxTracks: data.maxTracks || 10,
@@ -88,6 +99,9 @@ async function pollState() {
       timetableSlots: Array.isArray(data.timetableSlots)
         ? data.timetableSlots
         : store.state.timetableSlots,
+      mapMarkers: Array.isArray(data.mapMarkers)
+        ? data.mapMarkers
+        : store.state.mapMarkers,
       latestEventId: data.latestEventId ?? store.state.latestEventId,
       trackMode: nextTrackMode,
       lastSyncAt: new Date().toISOString(),
@@ -150,14 +164,21 @@ function renderShell(state) {
 
   if (shellSignature !== lastRenderedSignature || !app.querySelector('#main-content')) {
     lastRenderedSignature = shellSignature;
+    lastRenderedAvatarUrl = state.user.avatarUrl || '';
     app.innerHTML = `
       <div class="app-shell">
         <header class="top-header">
           <div class="header-left">
-            <div class="user-pill">
+            <button id="header-profile-btn" type="button" class="user-pill user-pill--btn" title="Change avatar" aria-label="Change avatar">
+              <span id="header-user-avatar">${renderAvatar({
+                username: state.user.username,
+                avatarUrl: state.user.avatarUrl || '',
+                size: 24,
+                isMe: true,
+              })}</span>
               <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(state.user.username)}</span>
               <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
-            </div>
+            </button>
           </div>
           <div class="header-center">
             <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
@@ -207,6 +228,14 @@ function renderShell(state) {
       });
     });
 
+    app.querySelector('#header-profile-btn')?.addEventListener('click', () => {
+      openAvatarModal({
+        onUpdated: () => {
+          pollState();
+        },
+      });
+    });
+
     app.querySelector('#header-sync-btn')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.classList.add('spinning');
@@ -237,15 +266,31 @@ function renderShell(state) {
     return;
   }
 
-  // Update header score pill without rebuilding the entire shell
+  // Update header score pill & avatar without rebuilding the entire shell
   const scorePill = app.querySelector('#header-score-pill');
   if (scorePill) {
     scorePill.textContent = `${myScore}/${state.maxTracks}`;
   }
 
+  const nextAvatarUrl = state.user.avatarUrl || '';
+  if (nextAvatarUrl !== lastRenderedAvatarUrl) {
+    lastRenderedAvatarUrl = nextAvatarUrl;
+    const avatarWrap = app.querySelector('#header-user-avatar');
+    if (avatarWrap) {
+      avatarWrap.innerHTML = renderAvatar({
+        username: state.user.username,
+        avatarUrl: nextAvatarUrl,
+        size: 24,
+        isMe: true,
+      });
+    }
+  }
+
   // Only live-reactive tabs auto-re-render on state polls so active forms/sliders stay intact
   if (state.activeTab === 'tracks' || state.activeTab === 'leaderboard') {
     renderCurrentTab();
+  } else if (state.activeTab === 'floorplan') {
+    updateFloorplanMarkers();
   }
 }
 
@@ -261,7 +306,14 @@ function renderCurrentTab() {
   } else if (tab === 'timetable') {
     renderTimetable(main);
   } else if (tab === 'floorplan') {
-    renderFloorplan(main);
+    renderFloorplan(main, {
+      onOpenAvatar: () =>
+        openAvatarModal({
+          onUpdated: () => {
+            pollState();
+          },
+        }),
+    });
   } else if (tab === 'admin' && store.state.user?.role === 'admin') {
     renderAdmin(main, { refreshState: pollState });
   }

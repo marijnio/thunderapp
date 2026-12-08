@@ -712,6 +712,16 @@ test('initDb migrates legacy tracks table lacking spotify_track_id, album_art_ur
     assert.equal(cols.includes('spotify_track_id'), true);
     assert.equal(cols.includes('album_art_url'), true);
     assert.equal(cols.includes('expected_slot_id'), true);
+    const userCols = migrated
+      .prepare('PRAGMA table_info(users)')
+      .all()
+      .map((c) => c.name);
+    assert.equal(userCols.includes('avatar_file'), true);
+    const tables = migrated
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((t) => t.name);
+    assert.equal(tables.includes('map_markers'), true);
     migrated.close();
   } finally {
     env.cleanup();
@@ -912,5 +922,223 @@ test('admin can configure maxTracks limit and lowering preserves existing tracks
       await new Promise((resolve) => server.close(resolve));
     }
     env.cleanup();
+  }
+});
+
+test('user avatars and floorplan map markers: upload, validation, placement, polling, and cleanup', async () => {
+  const srv = await bootServer();
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex'
+  );
+  const jpegBytes = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    0x01, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xff, 0xd9,
+  ]);
+
+  try {
+    const admin = createHttpClient(srv.baseUrl);
+    const p1 = createHttpClient(srv.baseUrl);
+    const p2 = createHttpClient(srv.baseUrl);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+
+    const c1 = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    const c2 = await admin.post('/api/admin/users', {
+      username: 'Lotte',
+      password: 'pass2',
+      role: 'player',
+    });
+    assert.equal(c1.status, 201);
+    assert.equal(c2.status, 201);
+    const sanderId = c1.json.user.id;
+    const lotteId = c2.json.user.id;
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+    await p2.post('/api/auth/login', { username: 'Lotte', password: 'pass2' });
+
+    // Reject spoofed/non-image content even with image/png header
+    const spoofRes = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png' },
+      body: '<html>not an image</html>',
+    });
+    assert.equal(spoofRes.status, 401); // unauthenticated first
+
+    // Login cookie from p1 via fetch for binary upload
+    const p1LoginRaw = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Sander', password: 'pass1' }),
+    });
+    const p1Cookie = p1LoginRaw.headers.get('set-cookie').split(';')[0];
+
+    const p2LoginRaw = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Lotte', password: 'pass2' }),
+    });
+    const p2Cookie = p2LoginRaw.headers.get('set-cookie').split(';')[0];
+
+    const spoofAuthRes = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        Cookie: p1Cookie,
+      },
+      body: '<html>not an image</html>',
+    });
+    assert.equal(spoofAuthRes.status, 400);
+
+    // Reject >2MB payload with JSON 413
+    const hugeBuf = Buffer.alloc(2 * 1024 * 1024 + 128, 0);
+    pngBytes.copy(hugeBuf, 0);
+    const hugeRes = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        Cookie: p1Cookie,
+      },
+      body: hugeBuf,
+    });
+    assert.equal(hugeRes.status, 413);
+    const hugeJson = await hugeRes.json();
+    assert.match(hugeJson.error, /2MB/);
+
+    // Upload valid PNG avatar for Sander
+    const uploadPng = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        Cookie: p1Cookie,
+      },
+      body: pngBytes,
+    });
+    assert.equal(uploadPng.status, 200);
+    const pngData = await uploadPng.json();
+    assert.match(pngData.avatarUrl, /^\/avatars\/u\d+-.+\.png$/);
+    const firstFilename = decodeURIComponent(pngData.avatarUrl.replace('/avatars/', ''));
+    const avatarsDir = path.join(srv.env.dataDir, 'avatars');
+    assert.equal(fs.existsSync(path.join(avatarsDir, firstFilename)), true);
+
+    // Avatar URL propagates to /api/auth/me, /api/state, /api/players/:id/tracks, /api/admin/users
+    const me1 = await p1.get('/api/auth/me');
+    assert.equal(me1.json.user.avatarUrl, pngData.avatarUrl);
+
+    const state1 = await p1.get('/api/state');
+    assert.equal(state1.json.user.avatarUrl, pngData.avatarUrl);
+    const sanderLb = state1.json.leaderboard.find((u) => u.id === sanderId);
+    assert.equal(sanderLb.avatarUrl, pngData.avatarUrl);
+
+    const inspect1 = await p2.get(`/api/players/${sanderId}/tracks`);
+    assert.equal(inspect1.json.player.avatarUrl, pngData.avatarUrl);
+
+    const adminUsers = await admin.get('/api/admin/users');
+    const sanderAdminRow = adminUsers.json.users.find((u) => u.id === sanderId);
+    assert.equal(sanderAdminRow.avatarUrl, pngData.avatarUrl);
+
+    // Authenticated fetch succeeds; unauthenticated rejected; traversal rejected
+    const avatarFetch = await p2.get(pngData.avatarUrl);
+    assert.equal(avatarFetch.status, 200);
+
+    const unauthAvatar = await fetch(`${srv.baseUrl}${pngData.avatarUrl}`);
+    assert.equal(unauthAvatar.status, 401);
+
+    const traversalAvatar = await p1.get('/avatars/..%2Fthunderapp.db');
+    assert.equal(traversalAvatar.status, 404);
+
+    // Re-uploading replaces avatar and deletes old file
+    const uploadJpg = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/jpeg',
+        Cookie: p1Cookie,
+      },
+      body: jpegBytes,
+    });
+    assert.equal(uploadJpg.status, 200);
+    const jpgData = await uploadJpg.json();
+    assert.match(jpgData.avatarUrl, /^\/avatars\/u\d+-.+\.jpg$/);
+    const secondFilename = decodeURIComponent(jpgData.avatarUrl.replace('/avatars/', ''));
+    assert.equal(fs.existsSync(path.join(avatarsDir, firstFilename)), false);
+    assert.equal(fs.existsSync(path.join(avatarsDir, secondFilename)), true);
+
+    // Upload avatar for Lotte too (for cascade delete test later)
+    const lotteUpload = await fetch(`${srv.baseUrl}/api/profile/avatar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        Cookie: p2Cookie,
+      },
+      body: pngBytes,
+    });
+    assert.equal(lotteUpload.status, 200);
+    const lotteAvatarData = await lotteUpload.json();
+    const lotteFilename = decodeURIComponent(
+      lotteAvatarData.avatarUrl.replace('/avatars/', '')
+    );
+
+    // Map markers: reject invalid coordinates
+    for (const badCoords of [
+      { x: -0.1, y: 0.5 },
+      { x: 1.2, y: 0.5 },
+      { x: 0.5, y: '0.5' },
+      { x: null, y: 0.5 },
+    ]) {
+      const badMarker = await p1.put('/api/map/marker', badCoords);
+      assert.equal(badMarker.status, 400);
+    }
+
+    // Sander places and moves marker
+    const m1 = await p1.put('/api/map/marker', { x: 0.25123, y: 0.75987 });
+    assert.equal(m1.status, 200);
+    assert.equal(m1.json.marker.x, 0.2512);
+    assert.equal(m1.json.marker.y, 0.7599);
+
+    const m1Move = await p1.put('/api/map/marker', { x: 0.4, y: 0.6 });
+    assert.equal(m1Move.status, 200);
+    assert.equal(m1Move.json.markers.length, 1);
+    assert.equal(m1Move.json.markers[0].x, 0.4);
+    assert.equal(m1Move.json.markers[0].avatarUrl, jpgData.avatarUrl);
+
+    // Lotte places marker -> both appear in /api/map/markers and /api/state
+    const m2 = await p2.put('/api/map/marker', { x: 0.8, y: 0.2 });
+    assert.equal(m2.status, 200);
+    assert.equal(m2.json.markers.length, 2);
+
+    const markersRes = await p1.get('/api/map/markers');
+    assert.equal(markersRes.status, 200);
+    assert.equal(markersRes.json.markers.length, 2);
+
+    const stateAfterMarkers = await p1.get('/api/state');
+    assert.equal(stateAfterMarkers.json.mapMarkers.length, 2);
+
+    // Sander deletes own marker; Lotte's remains
+    const delOwnMarker = await p1.del('/api/map/marker');
+    assert.equal(delOwnMarker.status, 200);
+    assert.equal(delOwnMarker.json.markers.length, 1);
+    assert.equal(delOwnMarker.json.markers[0].userId, lotteId);
+
+    // Sander removes own avatar
+    const delAvatar = await p1.del('/api/profile/avatar');
+    assert.equal(delAvatar.status, 200);
+    assert.equal(delAvatar.json.avatarUrl, '');
+    assert.equal(fs.existsSync(path.join(avatarsDir, secondFilename)), false);
+
+    // Admin deletes Lotte -> cascades Lotte's map marker and removes Lotte's avatar file
+    const delLotte = await admin.del(`/api/admin/users/${lotteId}`);
+    assert.equal(delLotte.status, 200);
+    assert.equal(fs.existsSync(path.join(avatarsDir, lotteFilename)), false);
+    const markersAfterDel = await p1.get('/api/map/markers');
+    assert.equal(markersAfterDel.json.markers.length, 0);
+  } finally {
+    await srv.stop();
   }
 });

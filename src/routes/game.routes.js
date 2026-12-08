@@ -1,9 +1,17 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import {
+  avatarUrlFromFile,
+  deleteAvatarFile,
+  detectImageFormat,
+  MAX_AVATAR_BYTES,
+  saveAvatarFile,
+} from '../avatars.js';
 import { getMaxTracks, getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
 import {
   buildLeaderboard,
   enrichTracks,
+  listMapMarkers,
   listTimetableSlots,
 } from '../queries.js';
 import { extractSpotifyTrackId } from '../spotify.js';
@@ -113,6 +121,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       .all(req.user.id);
 
     return res.json({
+      user: req.user,
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: getMaxTracks(db),
@@ -122,6 +131,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       myTracks: enrichTracks(db, myRows),
       groupSuggestions: getGroupSuggestions(db),
       timetableSlots: listTimetableSlots(db),
+      mapMarkers: listMapMarkers(db),
       newEvents,
       latestEventId,
     });
@@ -134,7 +144,7 @@ export function createGameRouter(db, config, { requireAuth }) {
     }
 
     const player = db
-      .prepare('SELECT id, username, role FROM users WHERE id = ?')
+      .prepare('SELECT id, username, role, avatar_file FROM users WHERE id = ?')
       .get(playerId);
     if (!player) {
       return res.status(404).json({ error: 'Player not found' });
@@ -156,6 +166,7 @@ export function createGameRouter(db, config, { requireAuth }) {
         id: player.id,
         username: player.username,
         role: player.role,
+        avatarUrl: avatarUrlFromFile(player.avatar_file),
         score,
         totalTracks: tracks.length,
         maxTracks: getMaxTracks(db),
@@ -279,6 +290,131 @@ export function createGameRouter(db, config, { requireAuth }) {
     const files = listMemes(config.memesDir);
     return res.json({
       memes: files.map((file) => `/memes/${encodeURIComponent(file)}`),
+    });
+  });
+
+  router.get('/map/markers', (req, res) => {
+    return res.json({ markers: listMapMarkers(db) });
+  });
+
+  router.put('/map/marker', (req, res) => {
+    const rawX = req.body?.x;
+    const rawY = req.body?.y;
+    if (
+      typeof rawX !== 'number' ||
+      !Number.isFinite(rawX) ||
+      rawX < 0 ||
+      rawX > 1 ||
+      typeof rawY !== 'number' ||
+      !Number.isFinite(rawY) ||
+      rawY < 0 ||
+      rawY > 1
+    ) {
+      return res.status(400).json({
+        error: 'Valid normalized coordinates x and y (0 to 1) are required',
+      });
+    }
+
+    const x = Math.round(rawX * 10000) / 10000;
+    const y = Math.round(rawY * 10000) / 10000;
+    const updatedAt = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO map_markers (user_id, x, y, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         x = excluded.x,
+         y = excluded.y,
+         updated_at = excluded.updated_at`
+    ).run(req.user.id, x, y, updatedAt);
+
+    return res.json({
+      marker: {
+        userId: req.user.id,
+        username: req.user.username,
+        avatarUrl: req.user.avatarUrl || '',
+        x,
+        y,
+        updatedAt,
+      },
+      markers: listMapMarkers(db),
+    });
+  });
+
+  router.delete('/map/marker', (req, res) => {
+    db.prepare('DELETE FROM map_markers WHERE user_id = ?').run(req.user.id);
+    return res.json({ ok: true, markers: listMapMarkers(db) });
+  });
+
+  router.put(
+    '/profile/avatar',
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+      limit: MAX_AVATAR_BYTES,
+    }),
+    (req, res) => {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({
+          error: 'Please upload a PNG, JPEG, WebP, or GIF image (max 2MB)',
+        });
+      }
+
+      if (!detectImageFormat(req.body)) {
+        return res.status(400).json({
+          error: 'Invalid or unsupported image format. Use PNG, JPEG, WebP, or GIF.',
+        });
+      }
+
+      const prevRow = db
+        .prepare('SELECT avatar_file FROM users WHERE id = ?')
+        .get(req.user.id);
+      const prevFile = prevRow?.avatar_file || '';
+
+      const filename = saveAvatarFile(config.avatarsDir, req.user.id, req.body);
+      if (!filename) {
+        return res.status(400).json({
+          error: 'Could not save image. Please try another PNG, JPEG, WebP, or GIF.',
+        });
+      }
+
+      db.prepare('UPDATE users SET avatar_file = ? WHERE id = ?').run(
+        filename,
+        req.user.id
+      );
+
+      if (prevFile && prevFile !== filename) {
+        deleteAvatarFile(config.avatarsDir, prevFile);
+      }
+
+      const avatarUrl = avatarUrlFromFile(filename);
+      return res.json({
+        avatarUrl,
+        user: {
+          ...req.user,
+          avatarUrl,
+        },
+      });
+    }
+  );
+
+  router.delete('/profile/avatar', (req, res) => {
+    const prevRow = db
+      .prepare('SELECT avatar_file FROM users WHERE id = ?')
+      .get(req.user.id);
+    const prevFile = prevRow?.avatar_file || '';
+
+    db.prepare("UPDATE users SET avatar_file = '' WHERE id = ?").run(req.user.id);
+
+    if (prevFile) {
+      deleteAvatarFile(config.avatarsDir, prevFile);
+    }
+
+    return res.json({
+      avatarUrl: '',
+      user: {
+        ...req.user,
+        avatarUrl: '',
+      },
     });
   });
 

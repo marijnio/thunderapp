@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { deleteUserSessions, hashPassword } from '../auth.js';
+import { avatarUrlFromFile, deleteAvatarFile } from '../avatars.js';
 import {
   getMaxTracks,
   getSetting,
@@ -35,12 +36,13 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
   router.use(requireAuth, requireAdmin);
 
   router.get('/users', (req, res) => {
-    const users = db
+    const rows = db
       .prepare(
         `SELECT
            u.id,
            u.username,
            u.role,
+           u.avatar_file AS avatarFile,
            u.created_at AS createdAt,
            COUNT(t.id) AS trackCount,
            COALESCE(SUM(CASE WHEN t.played = 1 THEN 1 ELSE 0 END), 0) AS playedCount
@@ -50,6 +52,11 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
          ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END, u.username COLLATE NOCASE ASC`
       )
       .all();
+
+    const users = rows.map(({ avatarFile, ...rest }) => ({
+      ...rest,
+      avatarUrl: avatarUrlFromFile(avatarFile),
+    }));
 
     return res.json({ users });
   });
@@ -146,7 +153,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
 
     const result = db.transaction(() => {
       const target = db
-        .prepare('SELECT id, role FROM users WHERE id = ?')
+        .prepare('SELECT id, role, avatar_file FROM users WHERE id = ?')
         .get(targetId);
       if (!target) {
         return { status: 404, body: { error: 'User not found' } };
@@ -165,8 +172,16 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       }
 
       db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
-      return { status: 200, body: { ok: true } };
+      return {
+        status: 200,
+        avatarFile: target.avatar_file || '',
+        body: { ok: true },
+      };
     })();
+
+    if (result.status === 200 && result.avatarFile) {
+      deleteAvatarFile(config.avatarsDir, result.avatarFile);
+    }
 
     return res.status(result.status).json(result.body);
   });

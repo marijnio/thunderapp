@@ -16,16 +16,25 @@ export function onQueueFlushed(handler) {
 }
 
 export async function apiFetch(url, options = {}) {
+  const isBinaryBody =
+    options.body instanceof Blob ||
+    options.body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(options.body);
+
   const fetchOptions = {
+    ...options,
     credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
+      ...(isBinaryBody ? {} : { 'Content-Type': 'application/json' }),
       ...(options.headers || {}),
     },
-    ...options,
   };
 
-  if (fetchOptions.body && typeof fetchOptions.body !== 'string') {
+  if (
+    fetchOptions.body &&
+    !isBinaryBody &&
+    typeof fetchOptions.body !== 'string'
+  ) {
     fetchOptions.body = JSON.stringify(fetchOptions.body);
   }
 

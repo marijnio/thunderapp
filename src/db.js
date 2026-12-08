@@ -16,7 +16,15 @@ export function initDb(dbPath) {
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'player' CHECK (role IN ('admin', 'player')),
+      avatar_file TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS map_markers (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      x REAL NOT NULL CHECK (x >= 0 AND x <= 1),
+      y REAL NOT NULL CHECK (y >= 0 AND y <= 1),
+      updated_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -99,6 +107,15 @@ export function initDb(dbPath) {
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_tracks_expected_slot ON tracks(expected_slot_id)'
   );
+
+  const userColumns = new Set(
+    db.prepare('PRAGMA table_info(users)').all().map((col) => col.name)
+  );
+  if (!userColumns.has('avatar_file')) {
+    db.exec(
+      "ALTER TABLE users ADD COLUMN avatar_file TEXT NOT NULL DEFAULT ''"
+    );
+  }
 
   return db;
 }

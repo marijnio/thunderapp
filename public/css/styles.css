@@ -130,6 +130,95 @@ a {
   max-width: 150px;
 }
 
+.user-pill--btn {
+  max-width: 185px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid #35353d;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.user-pill--btn:hover,
+.user-pill--btn:focus-visible {
+  border-color: var(--yellow);
+}
+
+.user-pill--btn:active {
+  background: var(--surface-3);
+}
+
+/* ---------- User Avatars ---------- */
+.avatar-circle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--avatar-bg, #3a3a42);
+  border: 2px solid #3a3a42;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  user-select: none;
+}
+
+.avatar-circle--me {
+  border-color: var(--yellow);
+}
+
+.avatar-initials {
+  position: relative;
+  z-index: 0;
+}
+
+.avatar-img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-modal-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.avatar-modal-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 2px;
+}
+
+.avatar-modal-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.avatar-modal-status {
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--yellow-dim);
+  border: 1px solid var(--yellow);
+  color: var(--yellow);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
 .user-pill-score {
   font-family: var(--font-mono);
   color: var(--yellow);
@@ -963,8 +1052,8 @@ a {
 .floorplan-viewport {
   position: relative;
   width: 100%;
-  height: calc(100dvh - 230px);
-  min-height: 360px;
+  height: calc(100dvh - 295px);
+  min-height: 320px;
   max-height: 760px;
   background: #141414;
   border: 1px solid var(--border);
@@ -972,6 +1061,7 @@ a {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -999,15 +1089,300 @@ a {
   transition: transform 0.18s ease-out;
 }
 
+.floorplan-canvas {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .floorplan-img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
+  width: 100%;
+  height: 100%;
   display: block;
   object-fit: contain;
   pointer-events: none;
   -webkit-user-drag: none;
+}
+
+.floorplan-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-marker {
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+  transform-origin: center bottom;
+  transform: translate(-50%, -100%) scale(var(--map-inv-scale, 1));
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.floorplan-stage--animate .map-marker {
+  transition: transform 0.18s ease-out;
+}
+
+.map-marker--me {
+  z-index: 4;
+}
+
+.map-marker--selected {
+  z-index: 6;
+}
+
+.map-marker-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.map-marker-inner--pop {
+  animation: markerPop 0.28s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+@keyframes markerPop {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.map-marker-pin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: #000000;
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.85);
+}
+
+.map-marker-pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid #ffffff;
+}
+
+.map-marker--me .map-marker-pin {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 3px rgba(245, 230, 0, 0.25), 0 4px 14px rgba(0, 0, 0, 0.9);
+  animation: mePinPulse 2.4s ease-in-out infinite;
+}
+
+.map-marker--me .map-marker-pin::after {
+  border-top-color: var(--yellow);
+}
+
+.map-marker--selected .map-marker-pin {
+  border-color: var(--yellow-bright);
+  box-shadow: 0 0 0 4px rgba(245, 230, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.95);
+}
+
+@keyframes mePinPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(245, 230, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.9);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 230, 0, 0.1), 0 4px 14px rgba(0, 0, 0, 0.9);
+  }
+}
+
+.map-marker-label {
+  margin-top: 5px;
+  padding: 1px 6px;
+  background: rgba(0, 0, 0, 0.88);
+  border: 1px solid #3a3a42;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-marker--me .map-marker-label {
+  background: var(--yellow);
+  border-color: var(--yellow);
+  color: #000000;
+}
+
+.floorplan-hold-ring {
+  position: absolute;
+  z-index: 8;
+  width: 60px;
+  height: 60px;
+  border-radius: 999px;
+  border: 3px solid var(--yellow);
+  background: rgba(245, 230, 0, 0.18);
+  box-shadow: 0 0 18px rgba(245, 230, 0, 0.45);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.45);
+}
+
+.floorplan-hold-ring--active {
+  animation: holdRingFill 0.34s ease-out forwards;
+}
+
+@keyframes holdRingFill {
+  from {
+    transform: translate(-50%, -50%) scale(0.45);
+    opacity: 0.55;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.1);
+    opacity: 1;
+  }
+}
+
+.floorplan-marker-popover {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 9;
+  background: rgba(14, 14, 16, 0.95);
+  border: 2px solid var(--yellow);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.85);
+}
+
+.floorplan-marker-popover-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.floorplan-marker-popover-info {
+  min-width: 0;
+}
+
+.floorplan-marker-popover-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.floorplan-marker-popover-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.floorplan-marker-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.floorplan-crew-bar {
+  margin-top: 10px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.floorplan-crew-empty {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.floorplan-crew-list {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.floorplan-crew-list::-webkit-scrollbar {
+  display: none;
+}
+
+.floorplan-crew-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  background: #000000;
+  border: 1px solid #35353d;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.floorplan-crew-chip--me {
+  border-color: rgba(245, 230, 0, 0.55);
+}
+
+.floorplan-crew-chip--active {
+  border-color: var(--yellow);
+  background: var(--yellow-dim);
+}
+
+.floorplan-crew-chip-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.floorplan-crew-chip-time {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.floorplan-crew-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.floorplan-avatar-btn {
+  padding: 5px 10px 5px 6px;
+  gap: 6px;
 }
 
 .floorplan-controls {

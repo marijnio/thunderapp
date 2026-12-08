@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { createAuthMiddleware } from './auth.js';
+import { resolveAvatarPath } from './avatars.js';
 import { loadConfig } from './config.js';
 import { initDb } from './db.js';
 import { resolveMemePath } from './memes.js';
@@ -64,6 +65,22 @@ export function createApp(configOverrides = {}) {
     }
     res.setHeader('Cache-Control', 'private, max-age=300');
     return res.sendFile(filePath);
+  });
+
+  app.get('/avatars/:filename', authMiddleware.requireAuth, (req, res) => {
+    const filePath = resolveAvatarPath(config.avatarsDir, req.params.filename);
+    if (!filePath) {
+      return res.status(404).json({ error: 'Avatar not found' });
+    }
+    res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+    return res.sendFile(filePath);
+  });
+
+  app.use((err, req, res, next) => {
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Image too large (max 2MB)' });
+    }
+    return next(err);
   });
 
   app.use(

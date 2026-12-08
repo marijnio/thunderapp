@@ -11,7 +11,7 @@ Self-hosted hardcore rave track-prediction bingo built for Thunderdome — desig
 - **Meme Popup Engine**: Marking a track as `PLAYED!` pops up a full-screen celebratory meme randomly pulled from `/app/memes`. Starter rave graphics are bundled and seeded once; drop your own `.jpg`, `.png`, `.gif`, `.webp`, or `.avif` files into the mounted folder anytime via Synology File Station.
 - **Live Leaderboard & 12s Polling**: Lightweight 12-second polling syncs scores across the group and triggers a subtle live banner (`🔥 [Username] just scored on [Track Title]!`). Tap any friend on the leaderboard to inspect their tracks.
 - **Friday Timetable — ORDER**: Proportional vertical `20:00 — 07:00` schedule with a moving **`NOW`** laser line, `DONE` / `LIVE` / `UPCOMING` badges, changeover gaps, user-selected set predictions per lineup slot (including cross-artist predictions and `???`), and a Preview Time scrubber for pre-event testing.
-- **Floorplan Map Viewer**: Pinch-and-zoom venue floorplan viewer for quick orientation during the night.
+- **Floorplan Map Viewer & Crew Pins**: Pinch-and-zoom venue floorplan viewer with hold-to-place location markers showing each friend's custom uploaded avatar (stored in `/app/data/avatars`).
 - **Admin Tab**: Create/delete player accounts, reset passwords, lock/unlock track editing when the doors open, toggle live scoring mode, configure the per-player track limit, set the event Friday date/timezone, and undo/override any player's `PLAYED` confirmations.
 
 ---
