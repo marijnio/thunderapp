@@ -1,4 +1,4 @@
 services:
   thunderapp:
     build: .
-    image: ghcr.io/marijnio/hakbingo:latest
+    image: ghcr.io/marijnio/thunderapp:latest

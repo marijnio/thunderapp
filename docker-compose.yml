@@ -1,6 +1,6 @@
 services:
   thunderapp:
-    image: ghcr.io/marijnio/hakbingo:latest
+    image: ghcr.io/marijnio/thunderapp:latest
     container_name: thunderapp
     restart: unless-stopped
     ports:

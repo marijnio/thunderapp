@@ -20,7 +20,7 @@ Self-hosted hardcore rave track-prediction bingo built for Thunderdome — desig
 ## Synology NAS Deployment (Container Manager + GHCR)
 
 Thunderapp publishes multi-arch (`linux/amd64` & `linux/arm64`) Docker images to GitHub Container Registry via GitHub Actions:
-`ghcr.io/marijnio/hakbingo:latest`
+`ghcr.io/marijnio/thunderapp:latest`
 
 1. **Create a folder on your NAS** (e.g., `/volume1/docker/thunderapp`) with two subfolders:
    - `/volume1/docker/thunderapp/data` (SQLite database + optional `users.json`)
@@ -29,7 +29,7 @@ Thunderapp publishes multi-arch (`linux/amd64` & `linux/arm64`) Docker images to
    ```yaml
    services:
      thunderapp:
-       image: ghcr.io/marijnio/hakbingo:latest
+       image: ghcr.io/marijnio/thunderapp:latest
        container_name: thunderapp
        restart: unless-stopped
        ports:
