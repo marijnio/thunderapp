@@ -6,6 +6,7 @@ const initialState = {
   trackMode: 'draft', // 'draft' | 'rave'
   raveFilter: 'all', // 'all' | 'left' | 'played'
   draftLocked: false,
+  liveMode: false,
   maxTracks: 15,
   eventConfig: {
     eventName: 'Friday Timetable — ORDER',
@@ -46,6 +47,7 @@ export const store = {
       const {
         user,
         draftLocked,
+        liveMode,
         eventConfig,
         myTracks,
         leaderboard,
@@ -59,6 +61,7 @@ export const store = {
         JSON.stringify({
           userId: user.id,
           draftLocked,
+          liveMode,
           eventConfig,
           myTracks,
           leaderboard,
@@ -80,6 +83,7 @@ export const store = {
       if (parsed && parsed.userId === userId) {
         this.setState({
           draftLocked: Boolean(parsed.draftLocked),
+          liveMode: Boolean(parsed.liveMode),
           eventConfig: parsed.eventConfig || this.state.eventConfig,
           myTracks: Array.isArray(parsed.myTracks) ? parsed.myTracks : [],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],

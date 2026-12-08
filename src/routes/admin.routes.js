@@ -172,6 +172,10 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       setSetting(db, 'draft_locked', body.draftLocked ? '1' : '0');
     }
 
+    if (typeof body.liveMode === 'boolean') {
+      setSetting(db, 'live_mode', body.liveMode ? '1' : '0');
+    }
+
     if (body.eventDate !== undefined) {
       const dateStr = String(body.eventDate ?? '').trim();
       if (!isValidEventDate(dateStr)) {
@@ -194,6 +198,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
 
     return res.json({
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
+      liveMode: getSetting(db, 'live_mode', '0') === '1',
       eventDate: getSetting(db, 'event_date', config.eventDate),
       eventTimezone: getSetting(db, 'event_timezone', config.eventTimezone),
     });

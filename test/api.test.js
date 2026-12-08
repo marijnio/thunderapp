@@ -409,9 +409,13 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     const p2Del = await p2.del(`/api/tracks/${p2Temp.json.track.id}`);
     assert.equal(p2Del.status, 200);
 
-    // Initial poll state for Lotte captures latestEventId = 0 and includes all 14 timetable slots
+    // Initial poll state for Lotte captures latestEventId = 0, liveMode = false, and includes all 14 timetable slots
     const initialLotteState = await p2.get('/api/state');
     assert.equal(initialLotteState.status, 200);
+    assert.equal(initialLotteState.json.liveMode, false);
+    const initialLotteMine = await p2.get('/api/tracks/mine');
+    assert.equal(initialLotteMine.status, 200);
+    assert.equal(initialLotteMine.json.liveMode, false);
     const sinceId = initialLotteState.json.latestEventId;
     const stateSlots = initialLotteState.json.timetableSlots;
     assert.equal(stateSlots.length, 14);
@@ -469,6 +473,7 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     });
     assert.equal(lockRes.status, 200);
     assert.equal(lockRes.json.draftLocked, true);
+    assert.equal(lockRes.json.liveMode, false);
 
     // Player edits (including set predictions) are now blocked (403)
     const blockedEdit = await p2.put(`/api/tracks/${p2Promo.json.track.id}`, {
@@ -483,6 +488,28 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
       spotifyUrl: 'https://open.spotify.com/track/7dEfK2wGLETKBW3PvgPWqT',
     });
     assert.equal(blockedAdd.status, 403);
+
+    // Scoring is locked until admin activates Live Mode
+    const lockedPlay = await p1.post(`/api/tracks/${sanderSharedTrackId}/played`, {
+      clientEventId: 'evt-locked-before-live',
+      playedAt: '2026-12-11T21:25:00.000Z',
+    });
+    assert.equal(lockedPlay.status, 403);
+
+    // Admin activates Live Mode
+    const liveOnRes = await admin.put('/api/admin/settings', {
+      liveMode: true,
+    });
+    assert.equal(liveOnRes.status, 200);
+    assert.equal(liveOnRes.json.liveMode, true);
+    assert.equal(liveOnRes.json.draftLocked, true);
+
+    const p1LiveState = await p1.get('/api/state');
+    assert.equal(p1LiveState.status, 200);
+    assert.equal(p1LiveState.json.liveMode, true);
+    const p1LiveMine = await p1.get('/api/tracks/mine');
+    assert.equal(p1LiveMine.status, 200);
+    assert.equal(p1LiveMine.json.liveMode, true);
 
     // Sander marks shared track PLAYED with offline clientEventId twice (idempotent)
     const eventUuid = 'evt-1234-5678';
@@ -579,6 +606,22 @@ test('full game flow: 15-track draft, shared picks, lock, idempotent played, pol
     const floorplanRes = await fetch(`${srv.baseUrl}/img/floorplan.png`);
     assert.equal(floorplanRes.status, 200);
     assert.match(floorplanRes.headers.get('content-type') || '', /image\/png/);
+
+    // Admin deactivates Live Mode -> player scoring is locked again (403), while admin overrides still work
+    const liveOffRes = await admin.put('/api/admin/settings', {
+      liveMode: false,
+    });
+    assert.equal(liveOffRes.status, 200);
+    assert.equal(liveOffRes.json.liveMode, false);
+
+    const blockedAfterDeactivate = await p2.post(
+      `/api/tracks/${p2Promo.json.track.id}/played`,
+      {
+        clientEventId: 'evt-after-live-off',
+        playedAt: '2026-12-11T22:00:00.000Z',
+      }
+    );
+    assert.equal(blockedAfterDeactivate.status, 403);
 
     // Admin overrides Sander's PLAYED back to unplayed
     const undoRes = await admin.put(

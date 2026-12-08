@@ -125,6 +125,7 @@ export async function flushQueue() {
   isFlushing = true;
   let changed = false;
   let syncedAny = false;
+  let discardedAny = false;
 
   try {
     const remaining = [];
@@ -147,8 +148,9 @@ export async function flushQueue() {
         syncedAny = true;
       } catch (err) {
         if (err.status && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
-          // Terminal client error (e.g., deleted track) — discard
+          // Terminal client error (e.g., deleted track or live mode locked) — discard
           changed = true;
+          discardedAny = true;
         } else {
           const attempts = (item.attempts || 0) + 1;
           const backoffMs = Math.min(60000, 3000 * Math.pow(2, Math.min(attempts, 4)));
@@ -165,7 +167,7 @@ export async function flushQueue() {
     if (changed) {
       saveQueue(remaining);
     }
-    if (syncedAny && flushSuccessHandler) {
+    if ((syncedAny || discardedAny) && flushSuccessHandler) {
       flushSuccessHandler();
     }
   } finally {

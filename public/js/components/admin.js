@@ -145,7 +145,7 @@ export async function renderAdmin(container, { refreshState }) {
 
   const { users } = usersData;
   const { tracks } = tracksData;
-  const { draftLocked, eventConfig, user: currentUser } = store.state;
+  const { draftLocked, liveMode, eventConfig, user: currentUser } = store.state;
 
   const showToastNotice = (msg) => {
     const notice = container.querySelector('#admin-notice');
@@ -159,7 +159,7 @@ export async function renderAdmin(container, { refreshState }) {
     <div class="page-title-row">
       <div>
         <h1 class="page-title">ADMIN PANEL</h1>
-        <p class="page-subtitle">Event lock, crew accounts & score overrides</p>
+        <p class="page-subtitle">Event locks, live mode, crew accounts & score overrides</p>
       </div>
     </div>
 
@@ -175,6 +175,18 @@ export async function renderAdmin(container, { refreshState }) {
         </div>
         <label class="td-switch" aria-label="Lock track editing">
           <input id="admin-lock-toggle" type="checkbox" ${draftLocked ? 'checked' : ''} />
+          <span class="td-switch-track"></span>
+        </label>
+      </div>
+      <div class="settings-band">
+        <div>
+          <div class="settings-band-title">LIVE MODE</div>
+          <div class="settings-band-desc">
+            Activates tap-to-score for players. When off, players can still view Live mode but scoring is locked.
+          </div>
+        </div>
+        <label class="td-switch" aria-label="Activate live mode">
+          <input id="admin-live-toggle" type="checkbox" ${liveMode ? 'checked' : ''} />
           <span class="td-switch-track"></span>
         </label>
       </div>
@@ -354,6 +366,26 @@ export async function renderAdmin(container, { refreshState }) {
     } catch (err) {
       e.target.checked = !locked;
       alert(err.message || 'Could not update draft lock');
+    }
+  });
+
+  container.querySelector('#admin-live-toggle')?.addEventListener('change', async (e) => {
+    const active = e.target.checked;
+    try {
+      await apiFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: { liveMode: active },
+      });
+      store.setState({ liveMode: active });
+      await refreshState();
+      showToastNotice(
+        active
+          ? 'LIVE MODE ACTIVATED — SCORING UNLOCKED'
+          : 'LIVE MODE DEACTIVATED — SCORING LOCKED'
+      );
+    } catch (err) {
+      e.target.checked = !active;
+      alert(err.message || 'Could not update live mode');
     }
   });
 

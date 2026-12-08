@@ -100,6 +100,7 @@ export function createTracksRouter(
     return res.json({
       tracks: enrichTracks(db, rows),
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
+      liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: MAX_TRACKS_PER_PLAYER,
     });
   });
@@ -376,6 +377,15 @@ export function createTracksRouter(
     }
 
     const result = db.transaction(() => {
+      if (getSetting(db, 'live_mode', '0') !== '1') {
+        return {
+          status: 403,
+          body: {
+            error: 'Live mode is not active yet — scoring is currently locked',
+          },
+        };
+      }
+
       const track = db
         .prepare('SELECT * FROM tracks WHERE id = ? AND user_id = ?')
         .get(trackId, req.user.id);

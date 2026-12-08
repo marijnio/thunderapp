@@ -584,6 +584,7 @@ function openConfirmPlayedModal(track, { onConfirm }) {
 }
 
 function triggerMarkPlayed(track, { onSyncNeeded }) {
+  if (!store.state.liveMode) return;
   const latest = store.state.myTracks.find((t) => t.id === track.id);
   if (!latest || latest.played) return;
   const clientEventId = generateUuid();
@@ -632,6 +633,7 @@ export function renderMyTracks(container, { refreshState }) {
   const {
     myTracks,
     draftLocked,
+    liveMode,
     maxTracks,
     trackMode,
     raveFilter,
@@ -667,7 +669,9 @@ export function renderMyTracks(container, { refreshState }) {
   const modeDescription =
     effectiveMode === 'draft'
       ? `Paste Spotify links for up to ${maxTracks} tracks you expect to hear at Thunderdome, and optionally tag which set you think will play each one. Anyone can play any track — you still score whoever plays it.`
-      : 'Hear one of your tracks being played live? Tap it below and confirm to score a point.';
+      : liveMode
+        ? 'Hear one of your tracks being played live? Tap it below and confirm to score a point.'
+        : 'Live mode is currently locked by the admin. You can browse your tracks here — tap-to-score unlocks once live mode is activated.';
 
   container.innerHTML = `
     <div class="page-title-row">
@@ -698,6 +702,15 @@ export function renderMyTracks(container, { refreshState }) {
         LIVE
       </button>
     </div>
+
+    ${effectiveMode === 'rave' && !liveMode
+      ? `
+      <div class="status-strip status-strip--dark" style="margin-bottom:12px;">
+        <span>🔒 LIVE MODE LOCKED — TAP TO SCORE DISABLED</span>
+      </div>
+    `
+      : ''
+    }
 
     ${isOffline || pendingQueueCount > 0
       ? `
@@ -813,7 +826,7 @@ export function renderMyTracks(container, { refreshState }) {
             ${totalCount === 0 ? 'NO TRACKS DRAFTED' : raveFilter === 'left' ? 'ALL TRACKS HEARD! 🔥' : 'NO TRACKS HEARD YET'}
           </div>
           <p style="margin:0;">
-            ${totalCount === 0 ? 'Switch to DRAFT mode before lock to add your 15 tracks.' : 'Tap any track card when you hear it live and confirm to score.'}
+            ${totalCount === 0 ? 'Switch to DRAFT mode before lock to add your 15 tracks.' : liveMode ? 'Tap any track card when you hear it live and confirm to score.' : 'Live mode is locked — scoring unlocks when the admin activates live mode.'}
           </p>
         </div>
       `
@@ -822,14 +835,16 @@ export function renderMyTracks(container, { refreshState }) {
           ${filteredRaveTracks
           .map((track) => {
             const isQueued = queuedIds.has(track.id);
+            const canTapToScore = liveMode && !track.played;
             const playBtn = renderPlayActionButton(track, { stopCardClick: true });
             return `
               <div
-                class="track-card track-card--rave ${track.played ? 'track-card--played' : ''}"
+                class="track-card track-card--rave ${track.played ? 'track-card--played' : !liveMode ? 'track-card--locked' : ''}"
                 data-rave-card="${track.id}"
-                tabindex="${track.played ? '-1' : '0'}"
-                role="button"
-                aria-label="${escapeHtml(track.artist)} ${escapeHtml(track.title)}${track.played ? ' (heard it)' : ' (tap to confirm heard)'}"
+                tabindex="${canTapToScore ? '0' : '-1'}"
+                ${canTapToScore ? 'role="button"' : ''}
+                ${!track.played && !liveMode ? 'aria-disabled="true"' : ''}
+                aria-label="${escapeHtml(track.artist)} ${escapeHtml(track.title)}${track.played ? ' (heard it)' : liveMode ? ' (tap to confirm heard)' : ' (scoring locked)'}"
               >
                 <div class="track-card-inner">
                   <div class="track-main">
@@ -855,7 +870,9 @@ export function renderMyTracks(container, { refreshState }) {
                     </div>
                     ${track.played
                 ? `<span class="played-stamp">HEARD IT! +1</span>`
-                : `<span class="badge badge-yellow-outline">TAP TO SCORE</span>`
+                : liveMode
+                  ? `<span class="badge badge-yellow-outline">TAP TO SCORE</span>`
+                  : `<span class="badge badge-dark">🔒 LOCKED</span>`
               }
                   </div>
                 </div>
@@ -920,7 +937,7 @@ export function renderMyTracks(container, { refreshState }) {
   container.querySelectorAll('[data-rave-card]').forEach((card) => {
     const id = Number(card.dataset.raveCard);
     const track = myTracks.find((t) => t.id === id);
-    if (!track || track.played) return;
+    if (!liveMode || !track || track.played) return;
 
     const openConfirm = () => {
       openConfirmPlayedModal(track, {

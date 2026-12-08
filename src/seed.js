@@ -165,6 +165,7 @@ function seedUsersFromFile(db, usersFile) {
 export function seedDatabase(db, config) {
   const defaultSettings = {
     draft_locked: '0',
+    live_mode: '0',
     event_name: 'Friday Timetable — ORDER',
     event_date: config.eventDate,
     event_timezone: config.eventTimezone,

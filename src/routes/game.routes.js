@@ -115,6 +115,7 @@ export function createGameRouter(db, config, { requireAuth }) {
 
     return res.json({
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
+      liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: MAX_TRACKS_PER_PLAYER,
       eventConfig: getEventConfig(db, config),
       serverTime: new Date().toISOString(),

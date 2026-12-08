@@ -564,9 +564,13 @@ a {
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
-.track-card--rave:not(.track-card--played):active {
+.track-card--rave:not(.track-card--played):not(.track-card--locked):active {
   border-color: var(--yellow);
   background: var(--surface-2);
+}
+
+.track-card--rave.track-card--locked {
+  cursor: default;
 }
 
 .track-card--played {
