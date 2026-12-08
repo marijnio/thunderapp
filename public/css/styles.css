@@ -1627,22 +1627,19 @@ a {
   z-index: 400;
   background: rgba(0, 0, 0, 0.86);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: 14px;
-}
-
-@media (min-width: 600px) {
-  .modal-backdrop {
-    align-items: center;
-  }
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  overscroll-behavior: contain;
 }
 
 .modal-panel {
   width: 100%;
   max-width: 540px;
-  max-height: 88dvh;
+  max-height: min(88dvh, 100%);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: var(--surface-1);
   border: 2px solid var(--yellow);
   padding: 18px;
@@ -1675,7 +1672,7 @@ a {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 20px 20px 176px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(176px + env(safe-area-inset-bottom, 0px));
   text-align: center;
 }
 
@@ -2029,6 +2026,10 @@ a {
 /* ---------- Docked Spotify Preview Player ---------- */
 body.has-spotify-player .main-content {
   padding-bottom: 156px;
+}
+
+body.has-spotify-player .modal-backdrop {
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 148px);
 }
 
 .spotify-player-dock {
