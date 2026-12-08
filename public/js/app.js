@@ -26,8 +26,14 @@ import { escapeHtml } from './utils.js';
 const POLL_INTERVAL_MS = 12000;
 let pollTimer = null;
 let lastRenderedSignature = '';
+let lastRenderedTab = '';
 let lastRenderedAvatarUrl = '';
 let lastRenderedDisplayName = '';
+
+function setAppShellMode(enabled) {
+  document.documentElement.classList.toggle('has-app-shell', enabled);
+  document.body.classList.toggle('has-app-shell', enabled);
+}
 
 const ICONS = {
   tracks: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
@@ -142,7 +148,9 @@ function renderShell(state) {
   if (!app) return;
 
   if (!state.user) {
+    setAppShellMode(false);
     lastRenderedSignature = 'login';
+    lastRenderedTab = '';
     renderLogin(app, {
       onLoginSuccess: async (user) => {
         await bootstrapSession(user);
@@ -150,6 +158,8 @@ function renderShell(state) {
     });
     return;
   }
+
+  setAppShellMode(true);
 
   const isAdmin = state.user.role === 'admin';
   const tabs = [
@@ -164,43 +174,47 @@ function renderShell(state) {
   const shellSignature = JSON.stringify({
     userId: state.user.id,
     role: state.user.role,
-    activeTab: state.activeTab,
   });
 
   if (shellSignature !== lastRenderedSignature || !app.querySelector('#main-content')) {
     const displayName = state.user.displayName || state.user.username;
     lastRenderedSignature = shellSignature;
+    lastRenderedTab = state.activeTab;
     lastRenderedAvatarUrl = state.user.avatarUrl || '';
     lastRenderedDisplayName = displayName;
     app.innerHTML = `
       <div class="app-shell">
         <header class="top-header">
-          <div class="header-left">
-            <button id="header-profile-btn" type="button" class="user-pill user-pill--btn" title="Edit profile" aria-label="Edit profile">
-              <span id="header-user-avatar">${renderAvatar({
-                username: displayName,
-                avatarUrl: state.user.avatarUrl || '',
-                size: 24,
-                isMe: true,
-              })}</span>
-              <span id="header-user-name" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
-              <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
-            </button>
-          </div>
-          <div class="header-center">
-            <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
-          </div>
-          <div class="header-right">
-            <button id="header-sync-btn" type="button" class="icon-circle-btn" aria-label="Sync now" title="Sync now">
-              ${ICONS.refresh}
-            </button>
-            <button id="header-logout-btn" type="button" class="icon-circle-btn" aria-label="Log out" title="Log out">
-              ${ICONS.logout}
-            </button>
+          <div class="top-header-inner">
+            <div class="header-left">
+              <button id="header-profile-btn" type="button" class="user-pill user-pill--btn" title="Edit profile" aria-label="Edit profile">
+                <span id="header-user-avatar">${renderAvatar({
+                  username: displayName,
+                  avatarUrl: state.user.avatarUrl || '',
+                  size: 24,
+                  isMe: true,
+                })}</span>
+                <span id="header-user-name" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
+                <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
+              </button>
+            </div>
+            <div class="header-center">
+              <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
+            </div>
+            <div class="header-right">
+              <button id="header-sync-btn" type="button" class="icon-circle-btn" aria-label="Sync now" title="Sync now">
+                ${ICONS.refresh}
+              </button>
+              <button id="header-logout-btn" type="button" class="icon-circle-btn" aria-label="Log out" title="Log out">
+                ${ICONS.logout}
+              </button>
+            </div>
           </div>
         </header>
 
-        <main id="main-content" class="main-content"></main>
+        <div id="main-scroll" class="main-scroll">
+          <main id="main-content" class="main-content"></main>
+        </div>
 
         <nav class="bottom-nav" aria-label="Primary navigation">
           <div class="bottom-nav-inner">
@@ -224,6 +238,8 @@ function renderShell(state) {
       </div>
     `;
 
+    window.scrollTo(0, 0);
+
     app.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.dataset.tab;
@@ -231,7 +247,6 @@ function renderShell(state) {
         stopTimetableClock();
         stopFloorplan();
         store.setState({ activeTab: nextTab });
-        renderCurrentTab();
       });
     });
 
@@ -300,6 +315,21 @@ function renderShell(state) {
     if (nameWrap) {
       nameWrap.textContent = nextDisplayName;
     }
+  }
+
+  if (state.activeTab !== lastRenderedTab) {
+    lastRenderedTab = state.activeTab;
+    app.querySelectorAll('[data-tab]').forEach((btn) => {
+      const isActive = btn.dataset.tab === state.activeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-current', isActive ? 'page' : 'false');
+    });
+    const mainScroll = app.querySelector('#main-scroll');
+    if (mainScroll) {
+      mainScroll.scrollTop = 0;
+    }
+    renderCurrentTab();
+    return;
   }
 
   // Only live-reactive tabs auto-re-render on state polls so active forms/sliders stay intact
