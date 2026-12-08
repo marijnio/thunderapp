@@ -284,14 +284,19 @@ export async function renderAdmin(container, { refreshState }) {
           <div class="track-main">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               ${renderAvatar({
-                username: u.username,
+                username: u.displayName || u.username,
                 avatarUrl: u.avatarUrl || '',
                 size: 36,
                 isMe: Boolean(currentUser && u.id === currentUser.id),
               })}
               <div style="min-width:0;">
                 <div class="track-artist" style="font-size:21px;">
-                  ${escapeHtml(u.username)}
+                  ${escapeHtml(u.displayName || u.username)}
+                  ${
+                    u.displayName && u.displayName !== u.username
+                      ? `<span style="font-size:13px;color:var(--muted);font-weight:500;margin-left:4px;">(@${escapeHtml(u.username)})</span>`
+                      : ''
+                  }
                   ${
                     u.role === 'admin'
                       ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">ADMIN</span>`
@@ -332,7 +337,7 @@ export async function renderAdmin(container, { refreshState }) {
             .map(
               (u) => `
             <option value="${u.id}" ${String(u.id) === String(adminFilterUserId) ? 'selected' : ''}>
-              ${escapeHtml(u.username)}
+              ${escapeHtml(u.displayName || u.username)}
             </option>
           `
             )
@@ -366,7 +371,7 @@ export async function renderAdmin(container, { refreshState }) {
               <div class="track-row-with-art" style="flex:1;">
                 ${renderTrackArt(t, { size: 44 })}
                 <div style="min-width:0;flex:1;">
-                  <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.username)}</div>
+                  <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.displayName || t.username)}</div>
                   <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
                   <div class="track-title">${escapeHtml(t.title)}</div>
                 </div>

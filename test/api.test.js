@@ -1142,3 +1142,117 @@ test('user avatars and floorplan map markers: upload, validation, placement, pol
     await srv.stop();
   }
 });
+
+test('users can update and reset their display name while preserving login username', async () => {
+  const srv = await bootServer();
+  try {
+    const admin = createHttpClient(srv.baseUrl);
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+
+    const createdUser = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'password123',
+      role: 'player',
+    });
+    assert.equal(createdUser.status, 201);
+    assert.equal(createdUser.json.user.displayName, 'Sander');
+    const sanderId = createdUser.json.user.id;
+
+    const p1 = createHttpClient(srv.baseUrl);
+    const loginRes = await p1.post('/api/auth/login', {
+      username: 'Sander',
+      password: 'password123',
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.json.user.displayName, 'Sander');
+
+    // Reject invalid display names
+    assert.equal(
+      (await p1.put('/api/profile/display-name', { displayName: 'A' })).status,
+      400
+    );
+    assert.equal(
+      (
+        await p1.put('/api/profile/display-name', {
+          displayName: 'x'.repeat(33),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (await p1.put('/api/profile/display-name', { displayName: 'Bad\nName' }))
+        .status,
+      400
+    );
+    assert.equal(
+      (await p1.put('/api/profile/display-name', { displayName: 123 })).status,
+      400
+    );
+
+    // Update display name
+    const updateRes = await p1.put('/api/profile/display-name', {
+      displayName: '  DJ Gabber Sander  ',
+    });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.json.displayName, 'DJ Gabber Sander');
+    assert.equal(updateRes.json.user.username, 'Sander');
+    assert.equal(updateRes.json.user.displayName, 'DJ Gabber Sander');
+
+    // Draft a track and place a map marker to verify propagation
+    const trackRes = await p1.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=xyz',
+    });
+    assert.equal(trackRes.status, 201);
+    assert.deepEqual(trackRes.json.track.pickedByUsers, ['DJ Gabber Sander']);
+
+    const markerRes = await p1.put('/api/map/marker', { x: 0.5, y: 0.5 });
+    assert.equal(markerRes.status, 200);
+    assert.equal(markerRes.json.marker.displayName, 'DJ Gabber Sander');
+    assert.equal(markerRes.json.markers[0].displayName, 'DJ Gabber Sander');
+
+    // Verify /api/auth/me, /api/state, /api/players/:id/tracks, and /api/admin/users
+    const meRes = await p1.get('/api/auth/me');
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.json.user.username, 'Sander');
+    assert.equal(meRes.json.user.displayName, 'DJ Gabber Sander');
+
+    const stateRes = await p1.get('/api/state');
+    assert.equal(stateRes.status, 200);
+    assert.equal(stateRes.json.user.displayName, 'DJ Gabber Sander');
+    const sanderLb = stateRes.json.leaderboard.find((u) => u.id === sanderId);
+    assert.equal(sanderLb.username, 'Sander');
+    assert.equal(sanderLb.displayName, 'DJ Gabber Sander');
+
+    const playerRes = await p1.get(`/api/players/${sanderId}/tracks`);
+    assert.equal(playerRes.status, 200);
+    assert.equal(playerRes.json.player.displayName, 'DJ Gabber Sander');
+
+    const adminUsersRes = await admin.get('/api/admin/users');
+    assert.equal(adminUsersRes.status, 200);
+    const adminSander = adminUsersRes.json.users.find((u) => u.id === sanderId);
+    assert.equal(adminSander.username, 'Sander');
+    assert.equal(adminSander.displayName, 'DJ Gabber Sander');
+
+    // Login still works with original username
+    const p1Relogin = createHttpClient(srv.baseUrl);
+    const reloginRes = await p1Relogin.post('/api/auth/login', {
+      username: 'Sander',
+      password: 'password123',
+    });
+    assert.equal(reloginRes.status, 200);
+    assert.equal(reloginRes.json.user.displayName, 'DJ Gabber Sander');
+
+    // Clearing display name resets back to username
+    const resetRes = await p1.put('/api/profile/display-name', {
+      displayName: '   ',
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.json.displayName, 'Sander');
+    assert.equal(resetRes.json.user.displayName, 'Sander');
+  } finally {
+    await srv.stop();
+  }
+});

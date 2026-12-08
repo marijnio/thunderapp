@@ -34,7 +34,7 @@ function getGroupSuggestions(db) {
          t.listen_url AS listenUrl,
          t.spotify_track_id AS spotifyTrackId,
          t.album_art_url AS albumArtUrl,
-         u.username
+         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
        FROM tracks t
        JOIN users u ON u.id = t.user_id
        ORDER BY t.created_at ASC, t.id ASC`
@@ -68,8 +68,8 @@ function getGroupSuggestions(db) {
         entry.albumArtUrl = row.albumArtUrl;
       }
     }
-    if (!entry.pickedByUsers.includes(row.username)) {
-      entry.pickedByUsers.push(row.username);
+    if (!entry.pickedByUsers.includes(row.displayName)) {
+      entry.pickedByUsers.push(row.displayName);
     }
   }
 
@@ -144,7 +144,12 @@ export function createGameRouter(db, config, { requireAuth }) {
     }
 
     const player = db
-      .prepare('SELECT id, username, role, avatar_file FROM users WHERE id = ?')
+      .prepare(
+        `SELECT id, username,
+                COALESCE(NULLIF(TRIM(display_name), ''), username) AS displayName,
+                role, avatar_file
+         FROM users WHERE id = ?`
+      )
       .get(playerId);
     if (!player) {
       return res.status(404).json({ error: 'Player not found' });
@@ -165,6 +170,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       player: {
         id: player.id,
         username: player.username,
+        displayName: player.displayName,
         role: player.role,
         avatarUrl: avatarUrlFromFile(player.avatar_file),
         score,
@@ -188,7 +194,7 @@ export function createGameRouter(db, config, { requireAuth }) {
                 t.spotify_track_id AS spotifyTrackId,
                 t.album_art_url AS albumArtUrl,
                 t.played,
-                u.username
+                COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
          FROM tracks t
          JOIN users u ON u.id = t.user_id
          WHERE t.expected_slot_id IS NOT NULL
@@ -230,11 +236,11 @@ export function createGameRouter(db, config, { requireAuth }) {
           item.albumArtUrl = row.albumArtUrl;
         }
       }
-      if (!item.pickedByUsers.includes(row.username)) {
-        item.pickedByUsers.push(row.username);
+      if (!item.pickedByUsers.includes(row.displayName)) {
+        item.pickedByUsers.push(row.displayName);
       }
-      if (row.played === 1 && !item.playedByUsers.includes(row.username)) {
-        item.playedByUsers.push(row.username);
+      if (row.played === 1 && !item.playedByUsers.includes(row.displayName)) {
+        item.playedByUsers.push(row.displayName);
       }
     }
 
@@ -332,6 +338,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       marker: {
         userId: req.user.id,
         username: req.user.username,
+        displayName: req.user.displayName || req.user.username,
         avatarUrl: req.user.avatarUrl || '',
         x,
         y,
@@ -414,6 +421,40 @@ export function createGameRouter(db, config, { requireAuth }) {
       user: {
         ...req.user,
         avatarUrl: '',
+      },
+    });
+  });
+
+  router.put('/profile/display-name', (req, res) => {
+    const raw = req.body?.displayName;
+    if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+      return res.status(400).json({ error: 'Display name must be a string' });
+    }
+
+    const displayName = String(raw ?? '').trim();
+    if (/[\u0000-\u001F\u007F]/.test(displayName)) {
+      return res.status(400).json({
+        error: 'Display name cannot contain control characters',
+      });
+    }
+
+    if (displayName.length > 0 && (displayName.length < 2 || displayName.length > 32)) {
+      return res.status(400).json({
+        error: 'Display name must be between 2 and 32 characters',
+      });
+    }
+
+    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(
+      displayName,
+      req.user.id
+    );
+
+    const effectiveName = displayName || req.user.username;
+    return res.json({
+      displayName: effectiveName,
+      user: {
+        ...req.user,
+        displayName: effectiveName,
       },
     });
   });

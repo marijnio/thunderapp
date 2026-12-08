@@ -219,6 +219,25 @@ a {
   text-align: center;
 }
 
+.profile-name-form {
+  width: 100%;
+}
+
+.profile-name-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.profile-name-row .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-name-row .btn {
+  flex-shrink: 0;
+}
+
 .user-pill-score {
   font-family: var(--font-mono);
   color: var(--yellow);
@@ -1629,6 +1648,25 @@ a {
   justify-content: center;
   padding: 20px 20px 176px;
   text-align: center;
+}
+
+.profile-name-form {
+  width: 100%;
+}
+
+.profile-name-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.profile-name-row .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-name-row .btn {
+  flex-shrink: 0;
 }
 
 .meme-kicker {

@@ -27,6 +27,7 @@ const POLL_INTERVAL_MS = 12000;
 let pollTimer = null;
 let lastRenderedSignature = '';
 let lastRenderedAvatarUrl = '';
+let lastRenderedDisplayName = '';
 
 const ICONS = {
   tracks: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
@@ -82,7 +83,11 @@ async function pollState() {
       data.draftLocked && !prevLocked ? 'rave' : store.state.trackMode;
     const nextUser =
       data.user && store.state.user && data.user.id === store.state.user.id
-        ? { ...store.state.user, avatarUrl: data.user.avatarUrl || '' }
+        ? {
+            ...store.state.user,
+            displayName: data.user.displayName || data.user.username,
+            avatarUrl: data.user.avatarUrl || '',
+          }
         : store.state.user;
 
     store.setState({
@@ -163,20 +168,22 @@ function renderShell(state) {
   });
 
   if (shellSignature !== lastRenderedSignature || !app.querySelector('#main-content')) {
+    const displayName = state.user.displayName || state.user.username;
     lastRenderedSignature = shellSignature;
     lastRenderedAvatarUrl = state.user.avatarUrl || '';
+    lastRenderedDisplayName = displayName;
     app.innerHTML = `
       <div class="app-shell">
         <header class="top-header">
           <div class="header-left">
-            <button id="header-profile-btn" type="button" class="user-pill user-pill--btn" title="Change avatar" aria-label="Change avatar">
+            <button id="header-profile-btn" type="button" class="user-pill user-pill--btn" title="Edit profile" aria-label="Edit profile">
               <span id="header-user-avatar">${renderAvatar({
-                username: state.user.username,
+                username: displayName,
                 avatarUrl: state.user.avatarUrl || '',
                 size: 24,
                 isMe: true,
               })}</span>
-              <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(state.user.username)}</span>
+              <span id="header-user-name" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
               <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
             </button>
           </div>
@@ -273,16 +280,25 @@ function renderShell(state) {
   }
 
   const nextAvatarUrl = state.user.avatarUrl || '';
-  if (nextAvatarUrl !== lastRenderedAvatarUrl) {
+  const nextDisplayName = state.user.displayName || state.user.username;
+  if (
+    nextAvatarUrl !== lastRenderedAvatarUrl ||
+    nextDisplayName !== lastRenderedDisplayName
+  ) {
     lastRenderedAvatarUrl = nextAvatarUrl;
+    lastRenderedDisplayName = nextDisplayName;
     const avatarWrap = app.querySelector('#header-user-avatar');
     if (avatarWrap) {
       avatarWrap.innerHTML = renderAvatar({
-        username: state.user.username,
+        username: nextDisplayName,
         avatarUrl: nextAvatarUrl,
         size: 24,
         isMe: true,
       });
+    }
+    const nameWrap = app.querySelector('#header-user-name');
+    if (nameWrap) {
+      nameWrap.textContent = nextDisplayName;
     }
   }
 

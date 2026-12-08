@@ -16,6 +16,7 @@ export function initDb(dbPath) {
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'player' CHECK (role IN ('admin', 'player')),
+      display_name TEXT NOT NULL DEFAULT '',
       avatar_file TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -114,6 +115,11 @@ export function initDb(dbPath) {
   if (!userColumns.has('avatar_file')) {
     db.exec(
       "ALTER TABLE users ADD COLUMN avatar_file TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!userColumns.has('display_name')) {
+    db.exec(
+      "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"
     );
   }
 

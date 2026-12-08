@@ -110,18 +110,19 @@ export async function prepareAvatarBlob(file) {
   }
 }
 
-function syncUserAvatarInStore(nextAvatarUrl) {
+function syncUserProfileInStore(updates) {
   const currentUser = store.state.user;
   if (!currentUser) return;
   const userId = currentUser.id;
+  const nextUser = { ...currentUser, ...updates };
 
   store.setState({
-    user: { ...currentUser, avatarUrl: nextAvatarUrl },
+    user: nextUser,
     leaderboard: (store.state.leaderboard || []).map((row) =>
-      row.id === userId ? { ...row, avatarUrl: nextAvatarUrl } : row
+      row.id === userId ? { ...row, ...updates } : row
     ),
     mapMarkers: (store.state.mapMarkers || []).map((marker) =>
-      marker.userId === userId ? { ...marker, avatarUrl: nextAvatarUrl } : marker
+      marker.userId === userId ? { ...marker, ...updates } : marker
     ),
   });
   store.saveSnapshot();
@@ -134,26 +135,32 @@ export function openAvatarModal({ onUpdated } = {}) {
   const renderModal = (statusMsg = '', errorMsg = '', isBusy = false) => {
     const user = store.state.user;
     if (!user) return;
+    const displayName = user.displayName || user.username;
 
     root.innerHTML = `
       <div class="modal-backdrop" id="avatar-modal-backdrop">
         <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="avatar-modal-title">
           <div class="modal-header">
-            <h3 id="avatar-modal-title" class="modal-title">YOUR AVATAR</h3>
+            <h3 id="avatar-modal-title" class="modal-title">YOUR PROFILE</h3>
             <button id="avatar-modal-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
           </div>
 
           <div class="avatar-modal-body">
             <div class="avatar-modal-preview">
               ${renderAvatar({
-                username: user.username,
+                username: displayName,
                 avatarUrl: user.avatarUrl || '',
                 size: 112,
                 isMe: true,
               })}
               <div class="font-display" style="font-size:24px;font-weight:800;margin-top:10px;">
-                ${escapeHtml(user.username)}
+                ${escapeHtml(displayName)}
               </div>
+              ${
+                displayName !== user.username
+                  ? `<div class="field-hint" style="margin-top:2px;">@${escapeHtml(user.username)}</div>`
+                  : ''
+              }
             </div>
 
             ${
@@ -166,6 +173,32 @@ export function openAvatarModal({ onUpdated } = {}) {
                 ? `<div class="form-error" style="margin-bottom:0;width:100%;">${escapeHtml(errorMsg)}</div>`
                 : ''
             }
+
+            <form id="profile-display-name-form" class="profile-name-form">
+              <label class="field-label" for="profile-display-name-input">Display Name</label>
+              <div class="profile-name-row">
+                <input
+                  id="profile-display-name-input"
+                  type="text"
+                  class="field-input"
+                  maxlength="32"
+                  value="${escapeHtml(displayName)}"
+                  placeholder="${escapeHtml(user.username)}"
+                  ${isBusy ? 'disabled' : ''}
+                />
+                <button
+                  id="profile-display-name-save-btn"
+                  type="submit"
+                  class="btn btn-yellow btn-sm"
+                  ${isBusy ? 'disabled' : ''}
+                >
+                  SAVE
+                </button>
+              </div>
+              <p class="field-hint">
+                2–32 characters, or clear to reset to ${escapeHtml(user.username)}.
+              </p>
+            </form>
 
             <input
               id="avatar-file-input"
@@ -216,6 +249,34 @@ export function openAvatarModal({ onUpdated } = {}) {
       if (e.target.id === 'avatar-modal-backdrop' && !isBusy) close();
     });
 
+    const nameForm = root.querySelector('#profile-display-name-form');
+    const nameInput = root.querySelector('#profile-display-name-input');
+    nameForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nextName = String(nameInput?.value ?? '').trim();
+      renderModal('', '', true);
+      try {
+        const res = await apiFetch('/api/profile/display-name', {
+          method: 'PUT',
+          body: { displayName: nextName },
+        });
+        const savedName = res.displayName || user.username;
+        syncUserProfileInStore({ displayName: savedName });
+        if (root.querySelector('#avatar-modal-backdrop')) {
+          renderModal(
+            nextName ? 'DISPLAY NAME UPDATED' : 'DISPLAY NAME RESET',
+            '',
+            false
+          );
+        }
+        onUpdated?.();
+      } catch (err) {
+        if (root.querySelector('#avatar-modal-backdrop')) {
+          renderModal('', err.message || 'Could not update display name.', false);
+        }
+      }
+    });
+
     const fileInput = root.querySelector('#avatar-file-input');
     root.querySelector('#avatar-upload-btn')?.addEventListener('click', () => {
       fileInput?.click();
@@ -232,7 +293,7 @@ export function openAvatarModal({ onUpdated } = {}) {
           headers: { 'Content-Type': blob.type || 'image/jpeg' },
           body: blob,
         });
-        syncUserAvatarInStore(res.avatarUrl || '');
+        syncUserProfileInStore({ avatarUrl: res.avatarUrl || '' });
         if (root.querySelector('#avatar-modal-backdrop')) {
           renderModal('AVATAR UPDATED', '', false);
         }
@@ -248,7 +309,7 @@ export function openAvatarModal({ onUpdated } = {}) {
       renderModal('', '', true);
       try {
         await apiFetch('/api/profile/avatar', { method: 'DELETE' });
-        syncUserAvatarInStore('');
+        syncUserProfileInStore({ avatarUrl: '' });
         if (root.querySelector('#avatar-modal-backdrop')) {
           renderModal('AVATAR REMOVED', '', false);
         }

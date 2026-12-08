@@ -26,10 +26,11 @@ export function buildSlotMap(db) {
 export function buildPickMap(db) {
   const rows = db
     .prepare(
-      `SELECT t.track_key, u.username
+      `SELECT t.track_key,
+              COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
        FROM tracks t
        JOIN users u ON u.id = t.user_id
-       ORDER BY u.username COLLATE NOCASE ASC`
+       ORDER BY displayName COLLATE NOCASE ASC`
     )
     .all();
 
@@ -40,7 +41,7 @@ export function buildPickMap(db) {
       list = [];
       map.set(row.track_key, list);
     }
-    list.push(row.username);
+    list.push(row.displayName);
   }
   return map;
 }
@@ -92,6 +93,7 @@ export function buildLeaderboard(db) {
       `SELECT
          u.id,
          u.username,
+         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
          u.role,
          u.avatar_file AS avatarFile,
          COUNT(t.id) AS totalTracks,
@@ -100,7 +102,7 @@ export function buildLeaderboard(db) {
        FROM users u
        LEFT JOIN tracks t ON t.user_id = u.id
        GROUP BY u.id
-       ORDER BY score DESC, totalTracks DESC, u.username COLLATE NOCASE ASC`
+       ORDER BY score DESC, totalTracks DESC, displayName COLLATE NOCASE ASC`
     )
     .all();
 
@@ -116,6 +118,7 @@ export function buildLeaderboard(db) {
       rank: currentRank,
       id: row.id,
       username: row.username,
+      displayName: row.displayName,
       role: row.role,
       avatarUrl: avatarUrlFromFile(row.avatarFile),
       score: row.score,
@@ -132,19 +135,21 @@ export function listMapMarkers(db) {
       `SELECT
          m.user_id AS userId,
          u.username,
+         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
          u.avatar_file AS avatarFile,
          m.x,
          m.y,
          m.updated_at AS updatedAt
        FROM map_markers m
        JOIN users u ON u.id = m.user_id
-       ORDER BY m.updated_at DESC, u.username COLLATE NOCASE ASC`
+       ORDER BY m.updated_at DESC, displayName COLLATE NOCASE ASC`
     )
     .all();
 
   return rows.map((row) => ({
     userId: row.userId,
     username: row.username,
+    displayName: row.displayName,
     avatarUrl: avatarUrlFromFile(row.avatarFile),
     x: row.x,
     y: row.y,

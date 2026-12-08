@@ -39,7 +39,7 @@ export function getSessionUser(db, token) {
   if (!token || typeof token !== 'string') return null;
   const row = db
     .prepare(
-      `SELECT s.token, s.expires_at, u.id, u.username, u.role, u.avatar_file
+      `SELECT s.token, s.expires_at, u.id, u.username, u.display_name, u.role, u.avatar_file
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token = ?`
@@ -56,6 +56,7 @@ export function getSessionUser(db, token) {
   return {
     id: row.id,
     username: row.username,
+    displayName: (row.display_name || '').trim() || row.username,
     role: row.role,
     avatarUrl: avatarUrlFromFile(row.avatar_file),
   };

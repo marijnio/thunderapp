@@ -41,6 +41,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
         `SELECT
            u.id,
            u.username,
+           COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
            u.role,
            u.avatar_file AS avatarFile,
            u.created_at AS createdAt,
@@ -49,7 +50,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
          FROM users u
          LEFT JOIN tracks t ON t.user_id = u.id
          GROUP BY u.id
-         ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END, u.username COLLATE NOCASE ASC`
+         ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END, displayName COLLATE NOCASE ASC`
       )
       .all();
 
@@ -104,7 +105,12 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       .get(info.lastInsertRowid);
 
     return res.status(201).json({
-      user: { ...created, trackCount: 0, playedCount: 0 },
+      user: {
+        ...created,
+        displayName: created.username,
+        trackCount: 0,
+        playedCount: 0,
+      },
     });
   });
 
@@ -280,11 +286,12 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
 
     const rows = db
       .prepare(
-        `SELECT t.*, u.username
+        `SELECT t.*, u.username,
+                COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
          FROM tracks t
          JOIN users u ON u.id = t.user_id
          ${where}
-         ORDER BY t.played DESC, t.played_at DESC, u.username COLLATE NOCASE ASC, t.artist COLLATE NOCASE ASC`
+         ORDER BY t.played DESC, t.played_at DESC, displayName COLLATE NOCASE ASC, t.artist COLLATE NOCASE ASC`
       )
       .all(...params);
 
@@ -292,6 +299,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
     const tracks = enriched.map((track, idx) => ({
       ...track,
       username: rows[idx].username,
+      displayName: rows[idx].displayName,
     }));
 
     return res.json({ tracks });
@@ -312,7 +320,8 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
     const result = db.transaction(() => {
       const existing = db
         .prepare(
-          `SELECT t.*, u.username
+          `SELECT t.*, u.username,
+                  COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
            FROM tracks t
            JOIN users u ON u.id = t.user_id
            WHERE t.id = ?`
@@ -337,7 +346,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
         ).run(
           existing.user_id,
           trackId,
-          existing.username,
+          existing.displayName || existing.username,
           existing.artist,
           existing.title,
           targetPlayed === 1 ? 'played' : 'unplayed'
@@ -354,6 +363,7 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
           track: {
             ...enrichTracks(db, [updated])[0],
             username: existing.username,
+            displayName: existing.displayName || existing.username,
           },
         },
       };

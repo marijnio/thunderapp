@@ -43,13 +43,13 @@ async function openPlayerModal(playerId, fallbackName) {
           <div class="modal-header">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
               ${renderAvatar({
-                username: player.username,
+                username: player.displayName || player.username,
                 avatarUrl: player.avatarUrl || '',
                 size: 42,
                 isMe: store.state.user?.id === player.id,
               })}
               <div style="min-width:0;">
-                <h3 class="modal-title">${escapeHtml(player.username)}</h3>
+                <h3 class="modal-title">${escapeHtml(player.displayName || player.username)}</h3>
                 <div class="font-mono" style="font-size:13px;color:var(--yellow);">
                   SCORE ${player.score} / ${player.maxTracks} · ${player.totalTracks} PICKED
                 </div>
@@ -63,7 +63,7 @@ async function openPlayerModal(playerId, fallbackName) {
               ? `
             <div class="empty-state">
               <div class="empty-state-title">NO TRACKS YET</div>
-              <p style="margin:0;">${escapeHtml(player.username)} hasn't picked any tracks yet.</p>
+              <p style="margin:0;">${escapeHtml(player.displayName || player.username)} hasn't picked any tracks yet.</p>
             </div>
           `
               : `
@@ -161,7 +161,7 @@ export function renderLeaderboard(container) {
               type="button"
               class="leader-row ${isMe ? 'leader-row--me' : ''}"
               data-player-id="${player.id}"
-              data-player-name="${escapeHtml(player.username)}"
+              data-player-name="${escapeHtml(player.displayName || player.username)}"
             >
               <div class="leader-top">
                 <div class="leader-left">
@@ -169,14 +169,14 @@ export function renderLeaderboard(container) {
                     #${player.rank}
                   </span>
                   ${renderAvatar({
-                    username: player.username,
+                    username: player.displayName || player.username,
                     avatarUrl: player.avatarUrl || '',
                     size: 36,
                     isMe,
                   })}
                   <div style="min-width:0;">
                     <div class="leader-name">
-                      ${escapeHtml(player.username)}
+                      ${escapeHtml(player.displayName || player.username)}
                       ${isMe ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">YOU</span>` : ''}
                     </div>
                     <div style="font-size:12px;color:var(--muted);">

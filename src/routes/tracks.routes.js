@@ -423,7 +423,13 @@ export function createTracksRouter(
       db.prepare(
         `INSERT INTO score_events (user_id, track_id, username, artist, title, event_type)
          VALUES (?, ?, ?, ?, ?, 'played')`
-      ).run(req.user.id, trackId, req.user.username, track.artist, track.title);
+      ).run(
+        req.user.id,
+        trackId,
+        req.user.displayName || req.user.username,
+        track.artist,
+        track.title
+      );
 
       const updated = db
         .prepare('SELECT * FROM tracks WHERE id = ?')

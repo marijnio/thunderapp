@@ -317,6 +317,7 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
     const optimistic = {
       userId: user.id,
       username: user.username,
+      displayName: user.displayName || user.username,
       avatarUrl: user.avatarUrl || '',
       x: Math.round(nx * 10000) / 10000,
       y: Math.round(ny * 10000) / 10000,
@@ -379,14 +380,14 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
     popover.innerHTML = `
       <div class="floorplan-marker-popover-main">
         ${renderAvatar({
-          username: selected.username,
+          username: selected.displayName || selected.username,
           avatarUrl: selected.avatarUrl,
           size: 36,
           isMe,
         })}
         <div class="floorplan-marker-popover-info">
           <div class="floorplan-marker-popover-name">
-            ${escapeHtml(selected.username)}
+            ${escapeHtml(selected.displayName || selected.username)}
             ${isMe ? `<span class="badge badge-yellow" style="margin-left:6px;">YOU</span>` : ''}
             ${isStale ? `<span class="badge badge-dark" style="margin-left:6px;">OLD PIN</span>` : ''}
           </div>
@@ -437,12 +438,12 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
                     data-crew-marker="${m.userId}"
                   >
                     ${renderAvatar({
-                      username: m.username,
+                      username: m.displayName || m.username,
                       avatarUrl: m.avatarUrl,
                       size: 24,
                       isMe,
                     })}
-                    <span class="floorplan-crew-chip-name">${escapeHtml(m.username)}</span>
+                    <span class="floorplan-crew-chip-name">${escapeHtml(m.displayName || m.username)}</span>
                     <span class="floorplan-crew-chip-time font-mono">${escapeHtml(rel)}</span>
                   </button>
                 `;
@@ -463,14 +464,14 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
           ${
             user
               ? renderAvatar({
-                  username: user.username,
+                  username: user.displayName || user.username,
                   avatarUrl: user.avatarUrl || '',
                   size: 20,
                   isMe: true,
                 })
               : ''
           }
-          <span>AVATAR</span>
+          <span>PROFILE</span>
         </button>
       </div>
     `;
@@ -521,18 +522,18 @@ export function renderFloorplan(container, { onOpenAvatar } = {}) {
             class="map-marker ${isMe ? 'map-marker--me' : ''} ${isSelected ? 'map-marker--selected' : ''} ${isStale ? 'map-marker--stale' : ''}"
             data-marker-user="${m.userId}"
             style="left:${(m.x * 100).toFixed(4)}%;top:${(m.y * 100).toFixed(4)}%;"
-            aria-label="${escapeHtml(m.username)} location marker"
+            aria-label="${escapeHtml(m.displayName || m.username)} location marker"
           >
             <span class="map-marker-inner ${isPop ? 'map-marker-inner--pop' : ''}">
               <span class="map-marker-pin">
                 ${renderAvatar({
-                  username: m.username,
+                  username: m.displayName || m.username,
                   avatarUrl: m.avatarUrl,
                   size: 32,
                   isMe,
                 })}
               </span>
-              <span class="map-marker-label">${escapeHtml(m.username)}</span>
+              <span class="map-marker-label">${escapeHtml(m.displayName || m.username)}</span>
             </span>
           </button>
         `;
