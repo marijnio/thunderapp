@@ -1,0 +1,20 @@
+{
+  "name": "thunderapp",
+  "version": "1.0.0",
+  "description": "Thunderapp — 15 tracks. Zero mercy. Self-hosted hardcore rave track bingo for Thunderdome.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@11.10.0": true
+  }
+}

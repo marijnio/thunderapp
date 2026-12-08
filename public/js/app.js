@@ -1,0 +1,300 @@
+import {
+  apiFetch,
+  clearQueue,
+  flushQueue,
+  getQueuedTrackIds,
+  onQueueFlushed,
+  onUnauthorized,
+  startQueueWorker,
+} from './api.js';
+import { renderAdmin } from './components/admin.js';
+import { renderLeaderboard } from './components/leaderboard.js';
+import { renderLogin } from './components/login.js';
+import { renderMyTracks } from './components/myTracks.js';
+import { dismissUndoToast, enqueueScoreBanners } from './components/notifications.js';
+import { renderRecap } from './components/recap.js';
+import { renderTimetable, stopTimetableClock } from './components/timetable.js';
+import { store } from './state.js';
+import { escapeHtml } from './utils.js';
+
+const POLL_INTERVAL_MS = 12000;
+let pollTimer = null;
+let lastRenderedSignature = '';
+
+const ICONS = {
+  tracks: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+  leaderboard: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>`,
+  timetable: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><rect x="3" y="4" width="18" height="18"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 18h8"/></svg>`,
+  recap: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M6 4h12v6a6 6 0 0 1-12 0V4Z"/><path d="M12 16v4M8 20h8"/></svg>`,
+  admin: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 3.46-.08-.02a1.65 1.65 0 0 0-1.82.33l-.06.06-.67.67h-4l-.67-.67a1.65 1.65 0 0 0-1.82-.33l-.08.02-2-3.46.06-.06a1.65 1.65 0 0 0 .33-1.82V13l-.92-.53v-4l.92-.53a1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-3.46.08.02a1.65 1.65 0 0 0 1.82-.33L10 1.5h4l.67.67a1.65 1.65 0 0 0 1.82.33l.08-.02 2 3.46-.06.06a1.65 1.65 0 0 0-.33 1.82L19 9l.92.53v4Z"/></svg>`,
+  refresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+  logout: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+};
+
+function mergeQueuedOptimisticTracks(serverTracks) {
+  const queuedIds = getQueuedTrackIds();
+  if (queuedIds.size === 0) return serverTracks;
+  return serverTracks.map((t) =>
+    queuedIds.has(t.id) && !t.played
+      ? { ...t, played: true, playedAt: t.playedAt || new Date().toISOString() }
+      : t
+  );
+}
+
+async function fetchMemes() {
+  try {
+    const data = await apiFetch('/api/memes');
+    store.setState({ memes: data.memes || [] });
+    store.saveSnapshot();
+  } catch {
+    // Keep cached memes when offline
+  }
+}
+
+async function pollState() {
+  if (!store.state.user) return;
+  try {
+    const sinceParam =
+      store.state.latestEventId !== null
+        ? `?since=${encodeURIComponent(store.state.latestEventId)}`
+        : '';
+    const data = await apiFetch(`/api/state${sinceParam}`);
+
+    const mergedTracks = mergeQueuedOptimisticTracks(data.myTracks || []);
+    const queuedCountForMe = mergedTracks.filter(
+      (t, idx) => t.played && !(data.myTracks[idx]?.played)
+    ).length;
+
+    const myId = store.state.user.id;
+    const leaderboard = (data.leaderboard || []).map((row) =>
+      row.id === myId ? { ...row, score: row.score + queuedCountForMe } : row
+    );
+
+    const prevLocked = store.state.draftLocked;
+    const nextTrackMode =
+      data.draftLocked && !prevLocked ? 'rave' : store.state.trackMode;
+
+    store.setState({
+      draftLocked: Boolean(data.draftLocked),
+      maxTracks: data.maxTracks || 15,
+      eventConfig: data.eventConfig || store.state.eventConfig,
+      serverTimeOffsetMs:
+        new Date(data.serverTime).getTime() - Date.now(),
+      leaderboard,
+      myTracks: mergedTracks,
+      groupSuggestions: data.groupSuggestions || [],
+      latestEventId: data.latestEventId ?? store.state.latestEventId,
+      trackMode: nextTrackMode,
+      lastSyncAt: new Date().toISOString(),
+    });
+    store.saveSnapshot();
+
+    if (Array.isArray(data.newEvents) && data.newEvents.length > 0) {
+      enqueueScoreBanners(data.newEvents);
+    }
+  } catch {
+    // Silent retry on next poll interval; store already tracks offline flag
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      pollState();
+    }
+  }, POLL_INTERVAL_MS);
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function renderShell(state) {
+  const app = document.getElementById('app');
+  if (!app) return;
+
+  if (!state.user) {
+    lastRenderedSignature = 'login';
+    renderLogin(app, {
+      onLoginSuccess: async (user) => {
+        await bootstrapSession(user);
+      },
+    });
+    return;
+  }
+
+  const isAdmin = state.user.role === 'admin';
+  const tabs = [
+    { id: 'tracks', label: 'MY TRACKS', icon: ICONS.tracks },
+    { id: 'leaderboard', label: 'BOARD', icon: ICONS.leaderboard },
+    { id: 'timetable', label: 'LINEUP', icon: ICONS.timetable },
+    { id: 'recap', label: 'RECAP', icon: ICONS.recap },
+    ...(isAdmin ? [{ id: 'admin', label: 'ADMIN', icon: ICONS.admin }] : []),
+  ];
+
+  const myScore = state.myTracks.filter((t) => t.played).length;
+  const shellSignature = JSON.stringify({
+    userId: state.user.id,
+    role: state.user.role,
+    activeTab: state.activeTab,
+  });
+
+  if (shellSignature !== lastRenderedSignature || !app.querySelector('#main-content')) {
+    lastRenderedSignature = shellSignature;
+    app.innerHTML = `
+      <div class="app-shell">
+        <header class="top-header">
+          <div class="header-left">
+            <div class="user-pill">
+              <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(state.user.username)}</span>
+              <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
+            </div>
+          </div>
+          <div class="header-center">
+            <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
+          </div>
+          <div class="header-right">
+            <button id="header-sync-btn" type="button" class="icon-circle-btn" aria-label="Sync now" title="Sync now">
+              ${ICONS.refresh}
+            </button>
+            <button id="header-logout-btn" type="button" class="icon-circle-btn" aria-label="Log out" title="Log out">
+              ${ICONS.logout}
+            </button>
+          </div>
+        </header>
+
+        <main id="main-content" class="main-content"></main>
+
+        <nav class="bottom-nav" aria-label="Primary navigation">
+          <div class="bottom-nav-inner">
+            ${tabs
+              .map(
+                (tab) => `
+              <button
+                type="button"
+                class="nav-item ${state.activeTab === tab.id ? 'active' : ''}"
+                data-tab="${tab.id}"
+                aria-current="${state.activeTab === tab.id ? 'page' : 'false'}"
+              >
+                <span class="nav-icon-pill">${tab.icon}</span>
+                <span class="nav-label">${tab.label}</span>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </nav>
+      </div>
+    `;
+
+    app.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.tab;
+        if (nextTab === store.state.activeTab) return;
+        stopTimetableClock();
+        store.setState({ activeTab: nextTab });
+        renderCurrentTab();
+      });
+    });
+
+    app.querySelector('#header-sync-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.classList.add('spinning');
+      await flushQueue();
+      await Promise.all([pollState(), fetchMemes()]);
+      btn.classList.remove('spinning');
+      if (store.state.activeTab === 'recap' || store.state.activeTab === 'timetable') {
+        renderCurrentTab();
+      }
+    });
+
+    app.querySelector('#header-logout-btn')?.addEventListener('click', async () => {
+      stopPolling();
+      stopTimetableClock();
+      dismissUndoToast();
+      clearQueue();
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch {
+        // Clear local state regardless
+      }
+      store.reset();
+    });
+
+    renderCurrentTab();
+    return;
+  }
+
+  // Update header score pill without rebuilding the entire shell
+  const scorePill = app.querySelector('#header-score-pill');
+  if (scorePill) {
+    scorePill.textContent = `${myScore}/${state.maxTracks}`;
+  }
+
+  // Only live-reactive tabs auto-re-render on state polls so active forms/sliders stay intact
+  if (state.activeTab === 'tracks' || state.activeTab === 'leaderboard') {
+    renderCurrentTab();
+  }
+}
+
+function renderCurrentTab() {
+  const main = document.getElementById('main-content');
+  if (!main) return;
+  const tab = store.state.activeTab;
+
+  if (tab === 'tracks') {
+    renderMyTracks(main, { refreshState: pollState });
+  } else if (tab === 'leaderboard') {
+    renderLeaderboard(main);
+  } else if (tab === 'timetable') {
+    renderTimetable(main);
+  } else if (tab === 'recap') {
+    renderRecap(main);
+  } else if (tab === 'admin' && store.state.user?.role === 'admin') {
+    renderAdmin(main, { refreshState: pollState });
+  }
+}
+
+async function bootstrapSession(user) {
+  store.loadSnapshot(user.id);
+  store.setState({ user, activeTab: 'tracks' });
+  await Promise.all([pollState(), fetchMemes()]);
+  await flushQueue();
+  startPolling();
+}
+
+async function init() {
+  startQueueWorker();
+
+  onUnauthorized(() => {
+    stopPolling();
+    stopTimetableClock();
+    dismissUndoToast();
+    store.reset();
+  });
+
+  onQueueFlushed(() => {
+    pollState();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && store.state.user) {
+      pollState();
+    }
+  });
+
+  store.subscribe(renderShell);
+
+  try {
+    const me = await apiFetch('/api/auth/me');
+    await bootstrapSession(me.user);
+  } catch {
+    renderShell(store.state);
+  }
+}
+
+init();

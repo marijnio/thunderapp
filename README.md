@@ -1,0 +1,89 @@
+# THUNDERAPP
+
+**15 tracks. Zero mercy.**  
+Self-hosted hardcore rave track-prediction bingo built for Thunderdome — designed to run smoothly on a **Synology NAS** over port **9134** and withstand terrible venue cell reception.
+
+---
+
+## Features
+
+- **Pre-Event Draft (`X / 15`)**: Each player picks up to 15 tracks (Artist, Track Title, optional Listen URL). Multiple friends can pick the same track — shared picks automatically display a `PICKED BY N` badge. Everyone's draft list is visible right away.
+- **Live Rave Mode & Moshpit Protection**: Oversized thumb-friendly cards with a ~0.5s press-and-hold yellow sweep + haptic feedback, followed by a **5-second Undo Toast** (server sync waits 5s so accidental taps never spam friends). Taps queue safely in `localStorage` and auto-sync when signal returns.
+- **Meme Popup Engine**: Marking a track as `PLAYED!` pops up a full-screen celebratory meme randomly pulled from `/app/memes`. Starter rave graphics are bundled and seeded once; drop your own `.jpg`, `.png`, `.gif`, `.webp`, or `.avif` files into the mounted folder anytime via Synology File Station.
+- **Live Leaderboard & 12s Polling**: Lightweight 12-second polling syncs scores across the group and triggers a subtle live banner (`🔥 [Username] just scored on [Track Title]!`). Tap any friend on the leaderboard to inspect their 15 tracks.
+- **Friday Timetable — ORDER**: Proportional vertical `20:00 — 07:00` schedule with a moving **`NOW`** laser line, `DONE` / `LIVE` / `UPCOMING` badges, changeover gaps, matching group track picks per artist, and a Preview Time scrubber for pre-event testing.
+- **Night Recap**: Final winner(s), group hit rate, popular hits, deduplicated **Unplayed Tracks**, and one-tap **Copy for Group Chat**.
+- **Admin Tab**: Create/delete player accounts, reset passwords, lock/unlock track editing when the doors open, set the event Friday date/timezone, and undo/override any player's `PLAYED` confirmations.
+
+---
+
+## Synology NAS Deployment (Container Manager + GHCR)
+
+Thunderapp publishes multi-arch (`linux/amd64` & `linux/arm64`) Docker images to GitHub Container Registry via GitHub Actions:
+`ghcr.io/marijnio/hakbingo:latest`
+
+1. **Create a folder on your NAS** (e.g., `/volume1/docker/thunderapp`) with two subfolders:
+   - `/volume1/docker/thunderapp/data` (SQLite database + optional `users.json`)
+   - `/volume1/docker/thunderapp/memes` (drop your custom rave memes/GIFs here in File Station!)
+2. **Create a Container Manager Project** (or upload `docker-compose.yml` + `.env`):
+   ```yaml
+   services:
+     thunderapp:
+       image: ghcr.io/marijnio/hakbingo:latest
+       container_name: thunderapp
+       restart: unless-stopped
+       ports:
+         - "9134:9134"
+       volumes:
+         - ./data:/app/data
+         - ./memes:/app/memes
+       environment:
+         PORT: 9134
+         NODE_ENV: production
+         DATA_DIR: /app/data
+         MEMES_DIR: /app/memes
+         TZ: Europe/Amsterdam
+         EVENT_DATE: 2026-12-11
+         EVENT_TIMEZONE: Europe/Amsterdam
+         ADMIN_USERNAME: admin
+         ADMIN_PASSWORD: change-this-password
+         COOKIE_SECURE: auto
+   ```
+3. **Start the container**:
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+   *(If building locally from source instead of pulling from GHCR, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.)*
+4. **Cloudflare Tunnel (`https://thunderapp.marijn.site`)**:
+   - Point your Cloudflare Tunnel public hostname `thunderapp.marijn.site` to `http://<synology-lan-ip>:9134` (or `http://thunderapp:9134` if `cloudflared` shares the Docker network).
+   - `COOKIE_SECURE=auto` inspects `X-Forwarded-Proto: https` from Cloudflare so login cookies automatically get `Secure; HttpOnly; SameSite=Lax` over `https://thunderapp.marijn.site` while still working on `http://<synology-lan-ip>:9134` on your home LAN.
+   - All `/api/*` endpoints emit `Cache-Control: no-store` so Cloudflare never caches live polling or authentication responses.
+
+### Optional: Seeding All 6 Friends via `users.json`
+
+Before first boot (or anytime before adding them in the Admin tab), place a `users.json` file inside your mounted `/data` folder (`./data/users.json`):
+
+```json
+[
+  { "username": "Admin", "password": "super-secret-admin-pw", "role": "admin" },
+  { "username": "Sander", "password": "gabber-password-1", "role": "player" },
+  { "username": "Lotte", "password": "gabber-password-2", "role": "player" },
+  { "username": "Bram", "password": "gabber-password-3", "role": "player" },
+  { "username": "Timo", "password": "gabber-password-4", "role": "player" },
+  { "username": "Nina", "password": "gabber-password-5", "role": "player" }
+]
+```
+
+Existing users already in SQLite are never overwritten on restart.
+
+---
+
+## Local Development & Tests
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+The server listens on `http://localhost:9134`.

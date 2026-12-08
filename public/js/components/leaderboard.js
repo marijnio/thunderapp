@@ -1,0 +1,178 @@
+import { apiFetch } from '../api.js';
+import { store } from '../state.js';
+import { escapeHtml, safeExternalUrl } from '../utils.js';
+
+async function openPlayerModal(playerId, fallbackName) {
+  const root = document.getElementById('inspect-modal-root');
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="player-modal-backdrop">
+      <div class="modal-panel" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h3 class="modal-title">${escapeHtml(fallbackName)}</h3>
+          <button id="player-modal-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
+        </div>
+        <div style="padding:20px;text-align:center;color:var(--muted);">Loading tracklist...</div>
+      </div>
+    </div>
+  `;
+
+  const close = () => {
+    root.innerHTML = '';
+  };
+  root.querySelector('#player-modal-close')?.addEventListener('click', close);
+  root.querySelector('#player-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'player-modal-backdrop') close();
+  });
+
+  try {
+    const data = await apiFetch(`/api/players/${playerId}/tracks`);
+    if (!root.querySelector('#player-modal-backdrop')) return;
+
+    const { player, tracks } = data;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="player-modal-backdrop">
+        <div class="modal-panel" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <div>
+              <h3 class="modal-title">${escapeHtml(player.username)}</h3>
+              <div class="font-mono" style="font-size:13px;color:var(--yellow);">
+                SCORE ${player.score} / ${player.maxTracks} · ${player.totalTracks} PICKED
+              </div>
+            </div>
+            <button id="player-modal-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
+          </div>
+
+          ${
+            tracks.length === 0
+              ? `
+            <div class="empty-state">
+              <div class="empty-state-title">NO TRACKS YET</div>
+              <p style="margin:0;">${escapeHtml(player.username)} hasn't picked any tracks yet.</p>
+            </div>
+          `
+              : `
+            <div class="track-list">
+              ${tracks
+                .map((t) => {
+                  const safeUrl = safeExternalUrl(t.listenUrl);
+                  return `
+                  <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px;">
+                    <div class="track-main">
+                      <div style="min-width:0;">
+                        <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
+                        <div class="track-title" style="font-size:14px;">${escapeHtml(t.title)}</div>
+                      </div>
+                      ${t.played ? `<span class="played-stamp" style="font-size:14px;">PLAYED</span>` : ''}
+                    </div>
+                    <div class="track-meta-row">
+                      <span class="badge ${t.pickedByCount > 1 ? 'badge-yellow' : 'badge-dark'}">
+                        PICKED BY ${t.pickedByCount}
+                      </span>
+                      ${
+                        safeUrl
+                          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+          `
+          }
+        </div>
+      </div>
+    `;
+
+    root.querySelector('#player-modal-close')?.addEventListener('click', close);
+    root.querySelector('#player-modal-backdrop')?.addEventListener('click', (e) => {
+      if (e.target.id === 'player-modal-backdrop') close();
+    });
+  } catch (err) {
+    const panel = root.querySelector('.modal-panel');
+    if (panel) {
+      panel.innerHTML = `
+        <div class="modal-header">
+          <h3 class="modal-title">${escapeHtml(fallbackName)}</h3>
+          <button id="player-modal-close" type="button" class="icon-circle-btn">✕</button>
+        </div>
+        <div class="form-error">${escapeHtml(err.message || 'Could not load player tracks')}</div>
+      `;
+      root.querySelector('#player-modal-close')?.addEventListener('click', close);
+    }
+  }
+}
+
+export function renderLeaderboard(container) {
+  const { leaderboard, user } = store.state;
+
+  container.innerHTML = `
+    <div class="page-title-row">
+      <div>
+        <h1 class="page-title">LEADERBOARD</h1>
+        <p class="page-subtitle">Tap any player to inspect their 15 tracks</p>
+      </div>
+      <span class="badge badge-yellow-outline">POLLING 12S</span>
+    </div>
+
+    ${
+      leaderboard.length === 0
+        ? `
+      <div class="empty-state">
+        <div class="empty-state-title">NO PLAYERS FOUND</div>
+      </div>
+    `
+        : `
+      <div class="leaderboard-list">
+        ${leaderboard
+          .map((player) => {
+            const pct = Math.min(
+              100,
+              Math.round((player.score / (player.maxTracks || 15)) * 100)
+            );
+            const isMe = user && player.id === user.id;
+            return `
+            <button
+              type="button"
+              class="leader-row ${isMe ? 'leader-row--me' : ''}"
+              data-player-id="${player.id}"
+              data-player-name="${escapeHtml(player.username)}"
+            >
+              <div class="leader-top">
+                <div class="leader-left">
+                  <span class="leader-rank ${player.rank === 1 && player.score > 0 ? 'leader-rank--top' : ''}">
+                    #${player.rank}
+                  </span>
+                  <div style="min-width:0;">
+                    <div class="leader-name">
+                      ${escapeHtml(player.username)}
+                      ${isMe ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">YOU</span>` : ''}
+                    </div>
+                    <div style="font-size:12px;color:var(--muted);">
+                      ${player.totalTracks} / ${player.maxTracks} tracks picked · Tap to inspect
+                    </div>
+                  </div>
+                </div>
+                <div class="leader-score">${player.score}/${player.maxTracks}</div>
+              </div>
+              <div class="leader-bar">
+                <div class="leader-bar-fill" style="width:${pct}%"></div>
+              </div>
+            </button>
+          `;
+          })
+          .join('')}
+      </div>
+    `
+    }
+  `;
+
+  container.querySelectorAll('[data-player-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openPlayerModal(Number(btn.dataset.playerId), btn.dataset.playerName);
+    });
+  });
+}

@@ -1,0 +1,459 @@
+import { apiFetch } from '../api.js';
+import { store } from '../state.js';
+import { escapeHtml } from '../utils.js';
+
+let adminFilterUserId = '';
+let adminPlayedOnly = true;
+
+function openResetPasswordModal(user, onDone) {
+  const root = document.getElementById('inspect-modal-root');
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="pw-modal-backdrop">
+      <div class="modal-panel" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h3 class="modal-title">RESET PW: ${escapeHtml(user.username)}</h3>
+          <button id="pw-modal-close" type="button" class="icon-circle-btn">✕</button>
+        </div>
+        <form id="pw-modal-form" novalidate>
+          <div id="pw-modal-error" class="form-error" hidden></div>
+          <div class="field-group">
+            <label class="field-label" for="pw-new-input">New Password (min 4 chars)</label>
+            <input id="pw-new-input" type="password" class="field-input" minlength="4" required placeholder="Enter new password" />
+          </div>
+          <button id="pw-submit-btn" type="submit" class="btn btn-yellow btn-block">
+            UPDATE PASSWORD
+          </button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  const close = () => {
+    root.innerHTML = '';
+  };
+  root.querySelector('#pw-modal-close')?.addEventListener('click', close);
+  root.querySelector('#pw-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'pw-modal-backdrop') close();
+  });
+
+  root.querySelector('#pw-modal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = root.querySelector('#pw-modal-error');
+    const pwInput = root.querySelector('#pw-new-input');
+    const btn = root.querySelector('#pw-submit-btn');
+    errBox.hidden = true;
+
+    const password = pwInput.value;
+    if (password.length < 4) {
+      errBox.textContent = 'Password must be at least 4 characters.';
+      errBox.hidden = false;
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'SAVING...';
+    try {
+      await apiFetch(`/api/admin/users/${user.id}/password`, {
+        method: 'PUT',
+        body: { password },
+      });
+      close();
+      onDone(`Password updated for ${user.username}`);
+    } catch (err) {
+      errBox.textContent = err.message || 'Could not update password';
+      errBox.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'UPDATE PASSWORD';
+    }
+  });
+
+  root.querySelector('#pw-new-input')?.focus();
+}
+
+function openDeleteUserModal(user, onDone) {
+  const root = document.getElementById('inspect-modal-root');
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="del-user-backdrop">
+      <div class="modal-panel" role="dialog" aria-modal="true" style="border-color:var(--danger);">
+        <div class="modal-header">
+          <h3 class="modal-title" style="color:var(--danger);">DELETE PLAYER?</h3>
+          <button id="del-user-close" type="button" class="icon-circle-btn">✕</button>
+        </div>
+        <p style="margin:0 0 16px;">
+          Delete <strong>${escapeHtml(user.username)}</strong> and all of their ${user.trackCount} drafted tracks?
+        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button id="del-user-cancel" type="button" class="btn btn-dark">CANCEL</button>
+          <button id="del-user-confirm" type="button" class="btn btn-danger">DELETE</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const close = () => {
+    root.innerHTML = '';
+  };
+  root.querySelector('#del-user-close')?.addEventListener('click', close);
+  root.querySelector('#del-user-cancel')?.addEventListener('click', close);
+  root.querySelector('#del-user-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'del-user-backdrop') close();
+  });
+  root.querySelector('#del-user-confirm')?.addEventListener('click', async () => {
+    const btn = root.querySelector('#del-user-confirm');
+    btn.disabled = true;
+    btn.textContent = 'DELETING...';
+    try {
+      await apiFetch(`/api/admin/users/${user.id}`, { method: 'DELETE' });
+      close();
+      onDone(`Deleted user ${user.username}`);
+    } catch (err) {
+      close();
+      alert(err.message || 'Could not delete user');
+    }
+  });
+}
+
+export async function renderAdmin(container, { refreshState }) {
+  container.innerHTML = `
+    <div class="page-title-row">
+      <h1 class="page-title">ADMIN PANEL</h1>
+    </div>
+    <div class="empty-state">Loading admin controls...</div>
+  `;
+
+  let usersData;
+  let tracksData;
+  try {
+    const query = new URLSearchParams();
+    if (adminFilterUserId) query.set('userId', adminFilterUserId);
+    if (adminPlayedOnly) query.set('playedOnly', '1');
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    [usersData, tracksData] = await Promise.all([
+      apiFetch('/api/admin/users'),
+      apiFetch(`/api/admin/tracks${qs}`),
+    ]);
+  } catch (err) {
+    container.innerHTML = `<div class="form-error">${escapeHtml(err.message || 'Could not load admin panel')}</div>`;
+    return;
+  }
+
+  const { users } = usersData;
+  const { tracks } = tracksData;
+  const { draftLocked, eventConfig, user: currentUser } = store.state;
+
+  const showToastNotice = (msg) => {
+    const notice = container.querySelector('#admin-notice');
+    if (notice) {
+      notice.textContent = msg;
+      notice.hidden = false;
+    }
+  };
+
+  container.innerHTML = `
+    <div class="page-title-row">
+      <div>
+        <h1 class="page-title">ADMIN PANEL</h1>
+        <p class="page-subtitle">Event lock, crew accounts & score overrides</p>
+      </div>
+    </div>
+
+    <div id="admin-notice" class="status-strip status-strip--yellow" style="margin-bottom:12px;" hidden></div>
+
+    <div class="settings-band-list">
+      <div class="settings-band">
+        <div>
+          <div class="settings-band-title">LOCK TRACK EDITING</div>
+          <div class="settings-band-desc">
+            Freezes player drafts and forces Live Rave Mode for everyone.
+          </div>
+        </div>
+        <label class="td-switch" aria-label="Lock track editing">
+          <input id="admin-lock-toggle" type="checkbox" ${draftLocked ? 'checked' : ''} />
+          <span class="td-switch-track"></span>
+        </label>
+      </div>
+    </div>
+
+    <h2 class="section-heading">TIMETABLE EVENT CONFIG</h2>
+    <form id="admin-event-form" class="form-card" style="margin-bottom:18px;">
+      <div class="admin-two-col">
+        <div class="field-group" style="margin-bottom:10px;">
+          <label class="field-label" for="admin-event-date">Friday Date</label>
+          <input
+            id="admin-event-date"
+            type="date"
+            class="field-input"
+            value="${escapeHtml(eventConfig.eventDate || '')}"
+          />
+        </div>
+        <div class="field-group" style="margin-bottom:10px;">
+          <label class="field-label" for="admin-event-tz">Timezone</label>
+          <input
+            id="admin-event-tz"
+            type="text"
+            class="field-input"
+            value="${escapeHtml(eventConfig.eventTimezone || 'Europe/Amsterdam')}"
+          />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-dark btn-sm btn-block">
+        SAVE EVENT DATE & TIMEZONE
+      </button>
+    </form>
+
+    <h2 class="section-heading">ADD PLAYER</h2>
+    <form id="admin-create-user-form" class="form-card" style="margin-bottom:16px;" novalidate>
+      <div id="admin-user-error" class="form-error" hidden></div>
+      <div class="field-group">
+        <label class="field-label" for="new-username">Username</label>
+        <input id="new-username" type="text" class="field-input" required placeholder="e.g. Sander" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 130px;gap:10px;">
+        <div class="field-group">
+          <label class="field-label" for="new-password">Password</label>
+          <input id="new-password" type="password" class="field-input" required placeholder="min 4 chars" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="new-role">Role</label>
+          <select id="new-role" class="field-select">
+            <option value="player">Player</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+      </div>
+      <button id="create-user-submit" type="submit" class="btn btn-yellow btn-block">
+        + CREATE ACCOUNT
+      </button>
+    </form>
+
+    <h2 class="section-heading">CREW ACCOUNTS (${users.length})</h2>
+    <div class="track-list" style="margin-bottom:20px;">
+      ${users
+        .map(
+          (u) => `
+        <div class="track-card" style="padding:12px 14px;">
+          <div class="track-main">
+            <div>
+              <div class="track-artist" style="font-size:21px;">
+                ${escapeHtml(u.username)}
+                ${
+                  u.role === 'admin'
+                    ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">ADMIN</span>`
+                    : ''
+                }
+              </div>
+              <div style="font-size:12px;color:var(--muted);">
+                ${u.trackCount} tracks · ${u.playedCount} played
+              </div>
+            </div>
+            <div class="track-btn-group">
+              <button type="button" class="btn btn-dark btn-sm" data-reset-pw="${u.id}">
+                RESET PW
+              </button>
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                data-del-user="${u.id}"
+                ${currentUser && u.id === currentUser.id ? 'disabled' : ''}
+              >
+                DEL
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+
+    <h2 class="section-heading">PLAYED OVERRIDE (${tracks.length})</h2>
+    <div class="form-card" style="margin-bottom:10px;padding:12px;">
+      <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;">
+        <select id="admin-track-player-filter" class="field-select" style="min-height:42px;">
+          <option value="">All Players</option>
+          ${users
+            .map(
+              (u) => `
+            <option value="${u.id}" ${String(u.id) === String(adminFilterUserId) ? 'selected' : ''}>
+              ${escapeHtml(u.username)}
+            </option>
+          `
+            )
+            .join('')}
+        </select>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;text-transform:uppercase;">
+          <span>Played Only</span>
+          <span class="td-switch">
+            <input id="admin-played-only-toggle" type="checkbox" ${adminPlayedOnly ? 'checked' : ''} />
+            <span class="td-switch-track"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    ${
+      tracks.length === 0
+        ? `
+      <div class="empty-state">
+        <div class="empty-state-title">NO MATCHING TRACKS</div>
+        <p style="margin:0;">Toggle off "Played Only" to view or override unplayed tracks.</p>
+      </div>
+    `
+        : `
+      <div class="track-list">
+        ${tracks
+          .map(
+            (t) => `
+          <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px 14px;">
+            <div class="track-main">
+              <div style="min-width:0;">
+                <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.username)}</div>
+                <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
+                <div class="track-title">${escapeHtml(t.title)}</div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm ${t.played ? 'btn-danger' : 'btn-yellow'}"
+                data-override-track="${t.id}"
+                data-next-played="${t.played ? '0' : '1'}"
+              >
+                ${t.played ? 'UNDO PLAYED' : 'MARK PLAYED'}
+              </button>
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `
+    }
+  `;
+
+  container.querySelector('#admin-lock-toggle')?.addEventListener('change', async (e) => {
+    const locked = e.target.checked;
+    try {
+      await apiFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: { draftLocked: locked },
+      });
+      store.setState({
+        draftLocked: locked,
+        trackMode: locked ? 'rave' : store.state.trackMode,
+      });
+      await refreshState();
+      showToastNotice(locked ? 'DRAFT LOCKED — RAVE MODE ACTIVE' : 'DRAFT UNLOCKED');
+    } catch (err) {
+      e.target.checked = !locked;
+      alert(err.message || 'Could not update draft lock');
+    }
+  });
+
+  container.querySelector('#admin-event-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const eventDate = container.querySelector('#admin-event-date').value.trim();
+    const eventTimezone = container.querySelector('#admin-event-tz').value.trim();
+    try {
+      const updated = await apiFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: { eventDate, eventTimezone },
+      });
+      store.setState({
+        eventConfig: {
+          ...store.state.eventConfig,
+          eventDate: updated.eventDate,
+          eventTimezone: updated.eventTimezone,
+        },
+        timetable: null,
+      });
+      showToastNotice('EVENT TIMETABLE CONFIG SAVED');
+    } catch (err) {
+      alert(err.message || 'Could not save event config');
+    }
+  });
+
+  container.querySelector('#admin-create-user-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = container.querySelector('#admin-user-error');
+    const submitBtn = container.querySelector('#create-user-submit');
+    errBox.hidden = true;
+
+    const username = container.querySelector('#new-username').value.trim();
+    const password = container.querySelector('#new-password').value;
+    const role = container.querySelector('#new-role').value;
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'CREATING...';
+    try {
+      await apiFetch('/api/admin/users', {
+        method: 'POST',
+        body: { username, password, role },
+      });
+      await refreshState();
+      await renderAdmin(container, { refreshState });
+      showToastNotice(`CREATED ACCOUNT: ${username}`);
+    } catch (err) {
+      errBox.textContent = err.message || 'Could not create user';
+      errBox.hidden = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = '+ CREATE ACCOUNT';
+    }
+  });
+
+  container.querySelectorAll('[data-reset-pw]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.resetPw);
+      const user = users.find((u) => u.id === id);
+      if (user) {
+        openResetPasswordModal(user, (msg) => showToastNotice(msg));
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-del-user]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.delUser);
+      const user = users.find((u) => u.id === id);
+      if (user) {
+        openDeleteUserModal(user, async (msg) => {
+          await refreshState();
+          await renderAdmin(container, { refreshState });
+          showToastNotice(msg);
+        });
+      }
+    });
+  });
+
+  container.querySelector('#admin-track-player-filter')?.addEventListener('change', (e) => {
+    adminFilterUserId = e.target.value;
+    renderAdmin(container, { refreshState });
+  });
+
+  container.querySelector('#admin-played-only-toggle')?.addEventListener('change', (e) => {
+    adminPlayedOnly = e.target.checked;
+    renderAdmin(container, { refreshState });
+  });
+
+  container.querySelectorAll('[data-override-track]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.overrideTrack);
+      const nextPlayed = btn.dataset.nextPlayed === '1';
+      btn.disabled = true;
+      try {
+        await apiFetch(`/api/admin/tracks/${id}/played`, {
+          method: 'PUT',
+          body: { played: nextPlayed },
+        });
+        await refreshState();
+        await renderAdmin(container, { refreshState });
+      } catch (err) {
+        btn.disabled = false;
+        alert(err.message || 'Could not override track status');
+      }
+    });
+  });
+}

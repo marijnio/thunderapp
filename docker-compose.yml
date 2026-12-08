@@ -1,0 +1,21 @@
+services:
+  thunderapp:
+    image: ghcr.io/marijnio/hakbingo:latest
+    container_name: thunderapp
+    restart: unless-stopped
+    ports:
+      - "9134:9134"
+    volumes:
+      - ./data:/app/data
+      - ./memes:/app/memes
+    environment:
+      PORT: 9134
+      NODE_ENV: production
+      DATA_DIR: /app/data
+      MEMES_DIR: /app/memes
+      TZ: Europe/Amsterdam
+      EVENT_DATE: ${EVENT_DATE:-2026-12-11}
+      EVENT_TIMEZONE: ${EVENT_TIMEZONE:-Europe/Amsterdam}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme-thunderdome}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}

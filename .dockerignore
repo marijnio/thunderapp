@@ -1,0 +1,9 @@
+node_modules/
+.git/
+.env
+data/*.db
+data/*.db-*
+data/users.json
+.DS_Store
+Thumbs.db
+test/
