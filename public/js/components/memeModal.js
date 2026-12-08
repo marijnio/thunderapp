@@ -21,28 +21,28 @@ function randomRange(min, max) {
 
 function startMemeConfetti(canvas) {
   if (!canvas || typeof window === 'undefined') return () => {};
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    return () => {};
-  }
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
+
+  const reducedMotion = Boolean(
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
 
   let width = window.innerWidth;
   let height = window.innerHeight;
   let stopped = false;
   let rafId = null;
   let secondBurstTimer = null;
-  let secondBurstFired = false;
+  let secondBurstFired = reducedMotion;
 
   const resize = () => {
-    width = window.innerWidth;
-    height = window.innerHeight;
+    const rect = canvas.getBoundingClientRect();
+    width = rect.width || window.innerWidth;
+    height = rect.height || window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.floor(width * dpr));
     canvas.height = Math.max(1, Math.floor(height * dpr));
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
@@ -50,24 +50,26 @@ function startMemeConfetti(canvas) {
   window.addEventListener('resize', resize);
 
   const particles = [];
+  const scale = Math.max(0.65, Math.min(1.15, Math.min(width, height) / 720));
+  const spinFactor = reducedMotion ? 0.5 : 1;
 
   const spawnBurst = (originX, originY, count, angleMinDeg, angleMaxDeg, speedMin, speedMax) => {
     for (let i = 0; i < count; i += 1) {
       const angle = (randomRange(angleMinDeg, angleMaxDeg) * Math.PI) / 180;
-      const speed = randomRange(speedMin, speedMax);
+      const speed = randomRange(speedMin, speedMax) * scale;
       const roll = Math.random();
       const shape = roll < 0.65 ? 'rect' : roll < 0.85 ? 'square' : 'circle';
 
       let pWidth;
       let pHeight;
       if (shape === 'rect') {
-        pWidth = randomRange(7, 12);
-        pHeight = randomRange(4, 7);
+        pWidth = randomRange(10, 18);
+        pHeight = randomRange(6, 10);
       } else if (shape === 'square') {
-        pWidth = randomRange(6, 9);
+        pWidth = randomRange(8, 12);
         pHeight = pWidth;
       } else {
-        const radius = randomRange(3, 5);
+        const radius = randomRange(4, 6);
         pWidth = radius;
         pHeight = radius;
       }
@@ -82,12 +84,12 @@ function startMemeConfetti(canvas) {
         height: pHeight,
         color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
         rotation: randomRange(0, Math.PI * 2),
-        rotationSpeed: randomRange(-8, 8),
+        rotationSpeed: randomRange(-8, 8) * spinFactor,
         flip: randomRange(0, Math.PI * 2),
-        flipSpeed: randomRange(6, 13),
+        flipSpeed: randomRange(6, 13) * spinFactor,
         flutterPhase: randomRange(0, Math.PI * 2),
-        flutterFreq: randomRange(3, 7),
-        flutterAmp: randomRange(18, 45),
+        flutterFreq: randomRange(3, 7) * spinFactor,
+        flutterAmp: randomRange(18, 45) * spinFactor,
         gravity: randomRange(560, 760),
         age: 0,
         life: randomRange(2.6, 4.0),
@@ -95,24 +97,34 @@ function startMemeConfetti(canvas) {
     }
   };
 
-  // Immediate multi-origin celebratory burst
-  spawnBurst(width * 0.08, height * 0.72, 36, -82, -38, 520, 980);
-  spawnBurst(width * 0.92, height * 0.72, 36, -142, -98, 520, 980);
-  spawnBurst(width * 0.5, height * 0.36, 34, -165, -15, 260, 680);
+  if (reducedMotion) {
+    // Calm single-wave celebration (55 particles total)
+    spawnBurst(width * 0.14, height * 0.72, 15, -80, -40, 420, 760);
+    spawnBurst(width * 0.86, height * 0.72, 15, -140, -100, 420, 760);
+    spawnBurst(width * 0.5, height * 0.36, 25, -165, -15, 220, 540);
+  } else {
+    // Immediate multi-origin celebratory burst
+    spawnBurst(width * 0.06, height * 0.78, 45, -80, -40, 620, 1080);
+    spawnBurst(width * 0.94, height * 0.78, 45, -140, -100, 620, 1080);
+    spawnBurst(width * 0.5, height * 0.36, 50, -170, -10, 260, 720);
 
-  // Secondary encore burst
-  secondBurstTimer = window.setTimeout(() => {
-    if (stopped) return;
-    secondBurstFired = true;
-    spawnBurst(width * 0.18, height * 0.48, 22, -85, -30, 380, 760);
-    spawnBurst(width * 0.82, height * 0.48, 22, -150, -95, 380, 760);
-  }, 320);
+    // Secondary encore shower
+    secondBurstTimer = window.setTimeout(() => {
+      if (stopped) return;
+      secondBurstFired = true;
+      spawnBurst(width * 0.2, height * 0.15, 25, -30, 70, 160, 420);
+      spawnBurst(width * 0.8, height * 0.15, 25, 110, 210, 160, 420);
+    }, 340);
+  }
 
-  let lastTime = performance.now();
+  let lastTime = null;
 
   const tick = (now) => {
     if (stopped) return;
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    const dt =
+      lastTime === null
+        ? 1 / 60
+        : Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
     lastTime = now;
 
     ctx.clearRect(0, 0, width, height);

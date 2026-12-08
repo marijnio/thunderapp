@@ -88,7 +88,11 @@ export function createApp(configOverrides = {}) {
       index: 'index.html',
       maxAge: '5m',
       setHeaders(res, filePath) {
-        if (filePath.endsWith('.html')) {
+        if (
+          filePath.endsWith('.html') ||
+          filePath.endsWith('.js') ||
+          filePath.endsWith('.css')
+        ) {
           res.setHeader('Cache-Control', 'no-cache');
         }
       },
