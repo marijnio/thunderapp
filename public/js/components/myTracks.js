@@ -872,7 +872,7 @@ export function renderMyTracks(container, { refreshState }) {
                     ${track.played
                 ? `<span class="played-stamp">HEARD IT! +1</span>`
                 : liveMode
-                  ? `<span class="badge badge-yellow-outline">TAP TO SCORE</span>`
+                  ? `<span class="badge badge-yellow-outline">HEARD IT!</span>`
                   : `<span class="badge badge-dark">🔒 LOCKED</span>`
               }
                   </div>

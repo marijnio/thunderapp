@@ -1650,6 +1650,15 @@ a {
   text-align: center;
 }
 
+.meme-confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .profile-name-form {
   width: 100%;
 }
@@ -1670,6 +1679,8 @@ a {
 }
 
 .meme-kicker {
+  position: relative;
+  z-index: 1;
   font-family: var(--font-display);
   font-size: 40px;
   font-weight: 800;
@@ -1678,9 +1689,12 @@ a {
   color: var(--yellow);
   line-height: 1;
   margin-bottom: 12px;
+  animation: memePopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .meme-frame {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 380px;
   max-height: 40dvh;
@@ -1691,6 +1705,7 @@ a {
   justify-content: center;
   overflow: hidden;
   margin-bottom: 14px;
+  animation: memePopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .meme-img {
@@ -1709,12 +1724,41 @@ a {
 }
 
 .meme-track-caption {
+  position: relative;
+  z-index: 1;
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text);
   margin-bottom: 16px;
+}
+
+.meme-overlay > .btn {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes memePopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meme-kicker,
+  .meme-frame {
+    animation: none;
+  }
 }
 
 /* 5-Second Undo Toast (z-index 1000 — strictly above Meme Modal & bottom nav!) */
