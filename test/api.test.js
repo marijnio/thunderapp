@@ -1421,3 +1421,36 @@ test('non-admin users can change their own password and rotate sessions', async 
     await srv.stop();
   }
 });
+
+test('API exposes X-App-Version header and health appVersion', async () => {
+  const srv = await bootServer();
+  try {
+    const admin = createHttpClient(srv.baseUrl);
+    const health = await admin.get('/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(typeof health.json.appVersion, 'string');
+    assert.ok(health.json.appVersion.length >= 6);
+    assert.equal(health.headers.get('x-app-version'), health.json.appVersion);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+    const state = await admin.get('/api/state');
+    assert.equal(state.status, 200);
+    assert.equal(state.headers.get('x-app-version'), health.json.appVersion);
+  } finally {
+    await srv.stop();
+  }
+
+  const customSrv = await bootServer({ appVersion: 'custom-v42' });
+  try {
+    const client = createHttpClient(customSrv.baseUrl);
+    const health = await client.get('/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.appVersion, 'custom-v42');
+    assert.equal(health.headers.get('x-app-version'), 'custom-v42');
+  } finally {
+    await customSrv.stop();
+  }
+});

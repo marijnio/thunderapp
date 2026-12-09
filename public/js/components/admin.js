@@ -120,12 +120,14 @@ function openDeleteUserModal(user, onDone) {
 }
 
 export async function renderAdmin(container, { refreshState }) {
-  container.innerHTML = `
-    <div class="page-title-row">
-      <h1 class="page-title">ADMIN PANEL</h1>
-    </div>
-    <div class="empty-state">Loading admin controls...</div>
-  `;
+  if (!container.querySelector('#admin-lock-toggle')) {
+    container.innerHTML = `
+      <div class="page-title-row">
+        <h1 class="page-title">ADMIN PANEL</h1>
+      </div>
+      <div class="empty-state">Loading admin controls...</div>
+    `;
+  }
 
   let usersData;
   let tracksData;
@@ -140,9 +142,12 @@ export async function renderAdmin(container, { refreshState }) {
       apiFetch(`/api/admin/tracks${qs}`),
     ]);
   } catch (err) {
+    if (store.state.activeTab !== 'admin') return;
     container.innerHTML = `<div class="form-error">${escapeHtml(err.message || 'Could not load admin panel')}</div>`;
     return;
   }
+
+  if (store.state.activeTab !== 'admin') return;
 
   const { users } = usersData;
   const { tracks } = tracksData;

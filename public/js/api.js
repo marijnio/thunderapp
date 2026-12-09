@@ -6,6 +6,16 @@ let unauthorizedHandler = null;
 let flushSuccessHandler = null;
 let isFlushing = false;
 let flushTimer = null;
+let initialAppVersion = null;
+let latestAppVersion = null;
+
+export function hasNewAppVersion() {
+  return Boolean(
+    initialAppVersion &&
+      latestAppVersion &&
+      latestAppVersion !== initialAppVersion
+  );
+}
 
 export function onUnauthorized(handler) {
   unauthorizedHandler = handler;
@@ -46,6 +56,14 @@ export async function apiFetch(url, options = {}) {
     const networkErr = new Error('Network unavailable');
     networkErr.isNetwork = true;
     throw networkErr;
+  }
+
+  const serverVersion = response.headers?.get?.('x-app-version');
+  if (serverVersion) {
+    if (!initialAppVersion) {
+      initialAppVersion = serverVersion;
+    }
+    latestAppVersion = serverVersion;
   }
 
   store.setState({ isOffline: false });

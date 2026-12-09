@@ -3,6 +3,7 @@ import {
   clearQueue,
   flushQueue,
   getQueuedTrackIds,
+  hasNewAppVersion,
   onQueueFlushed,
   onUnauthorized,
   startQueueWorker,
@@ -18,13 +19,20 @@ import {
   stopFloorplan,
   updateFloorplanMarkers,
 } from './components/floorplan.js';
+import {
+  renderPullToRefreshIndicator,
+  setupPullToRefresh,
+} from './components/pullToRefresh.js';
 import { closeSpotifyPlayer } from './components/spotifyPlayer.js';
 import { renderTimetable, stopTimetableClock } from './components/timetable.js';
 import { store } from './state.js';
 import { escapeHtml } from './utils.js';
 
 const POLL_INTERVAL_MS = 12000;
+const ACTIVE_TAB_KEY = 'thunderapp_active_tab';
 let pollTimer = null;
+let ptrController = null;
+let activeRefreshPromise = null;
 let lastRenderedSignature = '';
 let lastRenderedTab = '';
 let lastRenderedAvatarUrl = '';
@@ -33,6 +41,48 @@ let lastRenderedDisplayName = '';
 function setAppShellMode(enabled) {
   document.documentElement.classList.toggle('has-app-shell', enabled);
   document.body.classList.toggle('has-app-shell', enabled);
+}
+
+function saveActiveTab(tab) {
+  try {
+    sessionStorage.setItem(ACTIVE_TAB_KEY, tab);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function clearSavedTab() {
+  try {
+    sessionStorage.removeItem(ACTIVE_TAB_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function getRestoredTab(isAdmin) {
+  const validTabs = [
+    'tracks',
+    'leaderboard',
+    'timetable',
+    'floorplan',
+    ...(isAdmin ? ['admin'] : []),
+  ];
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_TAB_KEY);
+    if (saved && validTabs.includes(saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage failures
+  }
+  return 'tracks';
+}
+
+function stopPullToRefresh() {
+  if (ptrController) {
+    ptrController.cleanup();
+    ptrController = null;
+  }
 }
 
 const ICONS = {
@@ -66,7 +116,7 @@ async function fetchMemes() {
 }
 
 async function pollState() {
-  if (!store.state.user) return;
+  if (!store.state.user) return false;
   try {
     const sinceParam =
       store.state.latestEventId !== null
@@ -122,15 +172,64 @@ async function pollState() {
     if (Array.isArray(data.newEvents) && data.newEvents.length > 0) {
       enqueueScoreBanners(data.newEvents);
     }
+    return true;
   } catch {
     // Silent retry on next poll interval; store already tracks offline flag
+    return false;
   }
+}
+
+async function refreshAppData({ allowReload = true } = {}) {
+  if (activeRefreshPromise) return activeRefreshPromise;
+
+  activeRefreshPromise = (async () => {
+    const syncBtn = document.getElementById('header-sync-btn');
+    let reloading = false;
+    syncBtn?.classList.add('spinning');
+
+    try {
+      await flushQueue();
+      const [stateOk] = await Promise.all([pollState(), fetchMemes()]);
+
+      if (
+        stateOk &&
+        allowReload &&
+        hasNewAppVersion() &&
+        !document.querySelector('.undo-toast')
+      ) {
+        reloading = true;
+        saveActiveTab(store.state.activeTab);
+        setTimeout(() => window.location.reload(), 120);
+        return { ok: true, reloading: true };
+      }
+
+      if (stateOk) {
+        if (
+          store.state.activeTab === 'timetable' ||
+          store.state.activeTab === 'admin'
+        ) {
+          await renderCurrentTab();
+        } else if (store.state.activeTab === 'floorplan') {
+          updateFloorplanMarkers();
+        }
+      }
+
+      return { ok: Boolean(stateOk), reloading: false };
+    } finally {
+      if (!reloading) {
+        syncBtn?.classList.remove('spinning');
+      }
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
 }
 
 function startPolling() {
   stopPolling();
   pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !ptrController?.isActive()) {
       pollState();
     }
   }, POLL_INTERVAL_MS);
@@ -148,6 +247,7 @@ function renderShell(state) {
   if (!app) return;
 
   if (!state.user) {
+    stopPullToRefresh();
     setAppShellMode(false);
     lastRenderedTab = '';
     if (lastRenderedSignature !== 'login' || !app.querySelector('#login-form')) {
@@ -179,6 +279,7 @@ function renderShell(state) {
   });
 
   if (shellSignature !== lastRenderedSignature || !app.querySelector('#main-content')) {
+    stopPullToRefresh();
     const displayName = state.user.displayName || state.user.username;
     lastRenderedSignature = shellSignature;
     lastRenderedTab = state.activeTab;
@@ -215,6 +316,7 @@ function renderShell(state) {
         </header>
 
         <div id="main-scroll" class="main-scroll">
+          ${renderPullToRefreshIndicator()}
           <main id="main-content" class="main-content"></main>
         </div>
 
@@ -242,12 +344,21 @@ function renderShell(state) {
 
     window.scrollTo(0, 0);
 
+    ptrController = setupPullToRefresh({
+      scrollEl: app.querySelector('#main-scroll'),
+      contentEl: app.querySelector('#main-content'),
+      indicatorEl: app.querySelector('#ptr-indicator'),
+      triggerEls: [app.querySelector('.top-header')],
+      onRefresh: () => refreshAppData({ allowReload: true }),
+    });
+
     app.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.dataset.tab;
         if (nextTab === store.state.activeTab) return;
         stopTimetableClock();
         stopFloorplan();
+        saveActiveTab(nextTab);
         store.setState({ activeTab: nextTab });
       });
     });
@@ -260,24 +371,19 @@ function renderShell(state) {
       });
     });
 
-    app.querySelector('#header-sync-btn')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.classList.add('spinning');
-      await flushQueue();
-      await Promise.all([pollState(), fetchMemes()]);
-      btn.classList.remove('spinning');
-      if (store.state.activeTab === 'timetable') {
-        renderCurrentTab();
-      }
+    app.querySelector('#header-sync-btn')?.addEventListener('click', () => {
+      refreshAppData({ allowReload: true });
     });
 
     app.querySelector('#header-logout-btn')?.addEventListener('click', async () => {
       stopPolling();
+      stopPullToRefresh();
       stopTimetableClock();
       stopFloorplan();
       closeSpotifyPlayer();
       dismissUndoToast();
       clearQueue();
+      clearSavedTab();
       try {
         await apiFetch('/api/auth/logout', { method: 'POST' });
       } catch {
@@ -344,7 +450,7 @@ function renderShell(state) {
 
 function renderCurrentTab() {
   const main = document.getElementById('main-content');
-  if (!main) return;
+  if (!main) return undefined;
   const tab = store.state.activeTab;
 
   if (tab === 'tracks') {
@@ -352,7 +458,7 @@ function renderCurrentTab() {
   } else if (tab === 'leaderboard') {
     renderLeaderboard(main);
   } else if (tab === 'timetable') {
-    renderTimetable(main);
+    return renderTimetable(main);
   } else if (tab === 'floorplan') {
     renderFloorplan(main, {
       onOpenAvatar: () =>
@@ -363,13 +469,16 @@ function renderCurrentTab() {
         }),
     });
   } else if (tab === 'admin' && store.state.user?.role === 'admin') {
-    renderAdmin(main, { refreshState: pollState });
+    return renderAdmin(main, { refreshState: pollState });
   }
+  return undefined;
 }
 
 async function bootstrapSession(user) {
   store.loadSnapshot(user.id);
-  store.setState({ user, activeTab: 'tracks' });
+  const restoredTab = getRestoredTab(user.role === 'admin');
+  saveActiveTab(restoredTab);
+  store.setState({ user, activeTab: restoredTab });
   await Promise.all([pollState(), fetchMemes()]);
   await flushQueue();
   startPolling();
@@ -380,10 +489,12 @@ async function init() {
 
   onUnauthorized(() => {
     stopPolling();
+    stopPullToRefresh();
     stopTimetableClock();
     stopFloorplan();
     closeSpotifyPlayer();
     dismissUndoToast();
+    clearSavedTab();
     store.reset();
   });
 
@@ -392,7 +503,11 @@ async function init() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && store.state.user) {
+    if (
+      document.visibilityState === 'visible' &&
+      store.state.user &&
+      !ptrController?.isActive()
+    ) {
       pollState();
     }
   });

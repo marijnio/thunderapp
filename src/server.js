@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import cookieParser from 'cookie-parser';
@@ -13,10 +15,42 @@ import { createGameRouter } from './routes/game.routes.js';
 import { createTracksRouter } from './routes/tracks.routes.js';
 import { seedDatabase } from './seed.js';
 
+function collectPublicFiles(rootDir, currentDir = rootDir, files = []) {
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectPublicFiles(rootDir, fullPath, files);
+    } else if (entry.isFile()) {
+      const relPath = path.relative(rootDir, fullPath).split(path.sep).join('/');
+      files.push({ relPath, fullPath });
+    }
+  }
+  return files;
+}
+
+export function computePublicAssetVersion(publicDir) {
+  try {
+    const files = collectPublicFiles(publicDir).sort((a, b) =>
+      a.relPath.localeCompare(b.relPath)
+    );
+    const hash = crypto.createHash('sha256');
+    for (const file of files) {
+      hash.update(file.relPath);
+      hash.update('\0');
+      hash.update(fs.readFileSync(file.fullPath));
+    }
+    return hash.digest('hex').slice(0, 12);
+  } catch {
+    return 'dev';
+  }
+}
+
 export function createApp(configOverrides = {}) {
   const config = loadConfig(configOverrides);
   const db = initDb(config.dbPath);
   seedDatabase(db, config);
+  const appVersion =
+    configOverrides.appVersion ?? computePublicAssetVersion(config.publicDir);
 
   const app = express();
   app.set('trust proxy', 1);
@@ -36,13 +70,14 @@ export function createApp(configOverrides = {}) {
 
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-App-Version', appVersion);
     next();
   });
 
   app.get('/api/health', (req, res) => {
     try {
       db.prepare('SELECT 1 AS ok').get();
-      return res.json({ status: 'ok', db: 'ok' });
+      return res.json({ status: 'ok', db: 'ok', appVersion });
     } catch (err) {
       return res.status(500).json({ status: 'error', error: err.message });
     }
