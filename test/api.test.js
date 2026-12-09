@@ -34,6 +34,21 @@ const MOCK_TRACKS = {
     title: 'Updated',
     albumArtUrl: 'https://i.scdn.co/image/temp2',
   },
+  '8aBcK2wGLETKBW3PvgPWqT': {
+    artist: 'Angerfist',
+    title: 'Incoming',
+    albumArtUrl: 'https://i.scdn.co/image/incoming1',
+  },
+  '8bCdK2wGLETKBW3PvgPWqT': {
+    artist: 'Angerfist',
+    title: 'Incoming - Radio Edit',
+    albumArtUrl: 'https://i.scdn.co/image/incoming2',
+  },
+  '8cDeK2wGLETKBW3PvgPWqT': {
+    artist: 'Angerfist',
+    title: 'Incoming (Partyraiser Remix)',
+    albumArtUrl: 'https://i.scdn.co/image/incoming3',
+  },
 };
 
 function makeFakeTrackId(n) {
@@ -409,13 +424,16 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     const p2Del = await p2.del(`/api/tracks/${p2Temp.json.track.id}`);
     assert.equal(p2Del.status, 200);
 
-    // Initial poll state for Lotte captures latestEventId = 0, liveMode = false, maxTracks = 10, and includes all 14 timetable slots
+    // Initial poll state for Lotte captures latestEventId = 0, liveMode = false, maxTracks = 10, baseTrackPoints = 100, omits groupSuggestions, and includes all 14 timetable slots
     const initialLotteState = await p2.get('/api/state');
     assert.equal(initialLotteState.status, 200);
     assert.equal(initialLotteState.json.liveMode, false);
     assert.equal(initialLotteState.json.maxTracks, 10);
+    assert.equal(initialLotteState.json.baseTrackPoints, 100);
+    assert.equal(initialLotteState.json.groupSuggestions, undefined);
     for (const row of initialLotteState.json.leaderboard) {
       assert.equal(row.maxTracks, 10);
+      assert.equal(row.maxPossibleScore, 1000);
     }
     const initialLotteMine = await p2.get('/api/tracks/mine');
     assert.equal(initialLotteMine.status, 200);
@@ -525,6 +543,7 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     assert.equal(play1.status, 200);
     assert.equal(play1.json.alreadyPlayed, false);
     assert.equal(play1.json.track.played, true);
+    assert.equal(play1.json.track.points, 50);
 
     const playRetry = await p1.post(`/api/tracks/${sanderSharedTrackId}/played`, {
       clientEventId: eventUuid,
@@ -533,7 +552,7 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     assert.equal(playRetry.status, 200);
     assert.equal(playRetry.json.alreadyPlayed, true);
 
-    // Polling: Sander should NOT receive own banner event; Lotte SHOULD receive exactly 1 banner event!
+    // Polling: Sander should NOT receive own banner event; Lotte SHOULD receive exactly 1 banner event with 50 pts!
     const sanderPoll = await p1.get(`/api/state?since=${sinceId}`);
     assert.equal(sanderPoll.json.newEvents.length, 0);
 
@@ -541,16 +560,20 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     assert.equal(lottePoll.json.newEvents.length, 1);
     assert.equal(lottePoll.json.newEvents[0].username, 'Sander');
     assert.equal(lottePoll.json.newEvents[0].title, 'Cold As Ice');
+    assert.equal(lottePoll.json.newEvents[0].points, 50);
 
-    // Inspect Sander's tracks via player inspection endpoint (includes Spotify metadata and expectedSlot)
+    // Inspect Sander's tracks via player inspection endpoint (includes Split-Pot score, Spotify metadata, and expectedSlot)
     const inspectSander = await p2.get(`/api/players/${createP1.json.user.id}/tracks`);
     assert.equal(inspectSander.status, 200);
-    assert.equal(inspectSander.json.player.score, 1);
+    assert.equal(inspectSander.json.player.score, 50);
+    assert.equal(inspectSander.json.player.playedCount, 1);
+    assert.equal(inspectSander.json.player.potentialScore, 950);
     assert.equal(inspectSander.json.player.maxTracks, 10);
     assert.equal(inspectSander.json.tracks.length, 10);
     const inspectedShared = inspectSander.json.tracks.find(
       (t) => t.id === sanderSharedTrackId
     );
+    assert.equal(inspectedShared.points, 50);
     assert.equal(inspectedShared.albumArtUrl, 'https://i.scdn.co/image/coldasice');
     assert.equal(inspectedShared.spotifyTrackId, '4cOdK2wGLETKBW3PvgPWqT');
     assert.equal(inspectedShared.expectedSlotId, promoStateSlot.id);
@@ -582,6 +605,8 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     assert.equal(promoSlot.matchingPicks[0].artist, 'Panic');
     assert.equal(promoSlot.matchingPicks[0].title, 'Cold As Ice');
     assert.equal(promoSlot.matchingPicks[0].pickedByCount, 2);
+    assert.equal(promoSlot.matchingPicks[0].globalPickedByCount, 2);
+    assert.equal(promoSlot.matchingPicks[0].points, 50);
     assert.deepEqual(promoSlot.matchingPicks[0].pickedByUsers, ['Lotte', 'Sander']);
     assert.equal(promoSlot.matchingPicks[0].playedCount, 1);
     assert.equal(
@@ -603,6 +628,8 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
     assert.equal(showSlot.matchingPicks.length, 1);
     assert.equal(showSlot.matchingPicks[0].artist, 'Promo');
     assert.equal(showSlot.matchingPicks[0].title, 'Phreak Ya Speaka');
+    assert.equal(showSlot.matchingPicks[0].globalPickedByCount, 1);
+    assert.equal(showSlot.matchingPicks[0].points, 100);
     assert.deepEqual(showSlot.matchingPicks[0].pickedByUsers, ['Lotte']);
 
     // Recap endpoint removed; floorplan asset is served
@@ -674,7 +701,7 @@ test('full game flow: 10-track draft, shared picks, lock, idempotent played, pol
   }
 });
 
-test('initDb migrates legacy tracks table lacking spotify_track_id, album_art_url, and expected_slot_id', () => {
+test('initDb migrates legacy tracks, score_events, and track_key edition suffixes safely', () => {
   const env = makeTempEnv();
   try {
     const dbPath = path.join(env.dataDir, 'legacy.db');
@@ -701,6 +728,23 @@ test('initDb migrates legacy tracks table lacking spotify_track_id, album_art_ur
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(user_id, track_key)
       );
+      CREATE TABLE score_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        username TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        title TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO users (id, username, password_hash) VALUES
+        (1, 'Sander', 'hash1'),
+        (2, 'Lotte', 'hash2');
+      INSERT INTO tracks (id, user_id, artist, title, track_key) VALUES
+        (1, 1, 'Angerfist', 'Incoming - Radio Edit', 'angerfist::incoming radio edit'),
+        (2, 2, 'Angerfist', 'Incoming', 'angerfist::incoming'),
+        (3, 2, 'Angerfist', 'Incoming - Radio Edit', 'angerfist::incoming radio edit');
     `);
     legacy.close();
 
@@ -717,11 +761,24 @@ test('initDb migrates legacy tracks table lacking spotify_track_id, album_art_ur
       .all()
       .map((c) => c.name);
     assert.equal(userCols.includes('avatar_file'), true);
+    const scoreEventCols = migrated
+      .prepare('PRAGMA table_info(score_events)')
+      .all()
+      .map((c) => c.name);
+    assert.equal(scoreEventCols.includes('points'), true);
     const tables = migrated
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((t) => t.name);
     assert.equal(tables.includes('map_markers'), true);
+
+    const t1 = migrated.prepare('SELECT track_key FROM tracks WHERE id = 1').get();
+    assert.equal(t1.track_key, 'angerfist::incoming');
+
+    // Conflicting duplicate for User 2 is safely left intact rather than throwing UNIQUE error
+    const t3 = migrated.prepare('SELECT track_key FROM tracks WHERE id = 3').get();
+    assert.equal(t3.track_key, 'angerfist::incoming radio edit');
+
     migrated.close();
   } finally {
     env.cleanup();
@@ -1705,3 +1762,187 @@ test('versioned HTML, immutable /v/:version assets, strict no-store unversioned 
   }
 });
 
+test('split-pot uniqueness scoring: dynamic points, resolve preview, timetable global counts, edition normalization, and leaderboard ranking', async () => {
+  const srv = await bootServer();
+  try {
+    const admin = createHttpClient(srv.baseUrl);
+    const p1 = createHttpClient(srv.baseUrl);
+    const p2 = createHttpClient(srv.baseUrl);
+    const p3 = createHttpClient(srv.baseUrl);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+
+    const u1 = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    const u2 = await admin.post('/api/admin/users', {
+      username: 'Lotte',
+      password: 'pass2',
+      role: 'player',
+    });
+    const u3 = await admin.post('/api/admin/users', {
+      username: 'Bram',
+      password: 'pass3',
+      role: 'player',
+    });
+    assert.equal(u1.status, 201);
+    assert.equal(u2.status, 201);
+    assert.equal(u3.status, 201);
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+    await p2.post('/api/auth/login', { username: 'Lotte', password: 'pass2' });
+    await p3.post('/api/auth/login', { username: 'Bram', password: 'pass3' });
+
+    const initialState = await p1.get('/api/state');
+    const slots = initialState.json.timetableSlots;
+    const promoSlot = slots.find((s) => s.artist === 'PROMO');
+    const drokzSlot = slots.find((s) => s.artist.includes('DROKZ'));
+    assert.ok(promoSlot && drokzSlot);
+
+    // Resolving unpicked track returns solo preview (100 pts)
+    const resolveSolo = await p1.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://open.spotify.com/track/8aBcK2wGLETKBW3PvgPWqT',
+    });
+    assert.equal(resolveSolo.status, 200);
+    assert.deepEqual(resolveSolo.json.track.otherPickers, []);
+    assert.equal(resolveSolo.json.track.otherPickerCount, 0);
+    assert.equal(resolveSolo.json.track.pointsIfPicked, 100);
+    assert.equal(resolveSolo.json.track.alreadyPickedByMe, false);
+
+    // Sander picks Angerfist - Incoming (solo -> 100 pts)
+    const sanderAdd = await p1.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/8aBcK2wGLETKBW3PvgPWqT',
+      expectedSlotId: promoSlot.id,
+    });
+    assert.equal(sanderAdd.status, 201);
+    assert.equal(sanderAdd.json.track.points, 100);
+    assert.equal(sanderAdd.json.track.pickedByCount, 1);
+    const sanderTrackId = sanderAdd.json.track.id;
+
+    // Resolving own track reports alreadyPickedByMe: true unless excludeTrackId matches
+    const resolveDup = await p1.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://open.spotify.com/track/8aBcK2wGLETKBW3PvgPWqT',
+    });
+    assert.equal(resolveDup.json.track.alreadyPickedByMe, true);
+
+    const resolveEditSelf = await p1.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://open.spotify.com/track/8aBcK2wGLETKBW3PvgPWqT',
+      excludeTrackId: sanderTrackId,
+    });
+    assert.equal(resolveEditSelf.json.track.alreadyPickedByMe, false);
+    assert.equal(resolveEditSelf.json.track.pointsIfPicked, 100);
+
+    // Lotte resolves "Incoming - Radio Edit" -> detects Sander via edition-suffix normalization!
+    const resolveLotte = await p2.post('/api/tracks/spotify/resolve', {
+      spotifyUrl: 'https://open.spotify.com/track/8bCdK2wGLETKBW3PvgPWqT',
+    });
+    assert.equal(resolveLotte.status, 200);
+    assert.deepEqual(resolveLotte.json.track.otherPickers, ['Sander']);
+    assert.equal(resolveLotte.json.track.otherPickerCount, 1);
+    assert.equal(resolveLotte.json.track.pointsIfPicked, 50);
+    assert.equal(resolveLotte.json.track.alreadyPickedByMe, false);
+
+    // Lotte adds "Incoming - Radio Edit" assigned to DROKZ slot -> both drop to 50 pts
+    const lotteAdd = await p2.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/8bCdK2wGLETKBW3PvgPWqT',
+      expectedSlotId: drokzSlot.id,
+    });
+    assert.equal(lotteAdd.status, 201);
+    assert.equal(lotteAdd.json.track.pickedByCount, 2);
+    assert.equal(lotteAdd.json.track.points, 50);
+
+    const sanderAfter2 = await p1.get('/api/tracks/mine');
+    assert.equal(sanderAfter2.json.tracks[0].pickedByCount, 2);
+    assert.equal(sanderAfter2.json.tracks[0].points, 50);
+
+    // Bram adds "Incoming" (unlinked) -> all 3 drop to 33 pts
+    const bramAddShared = await p3.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/8aBcK2wGLETKBW3PvgPWqT',
+    });
+    assert.equal(bramAddShared.status, 201);
+    assert.equal(bramAddShared.json.track.pickedByCount, 3);
+    assert.equal(bramAddShared.json.track.points, 33);
+
+    // Bram also adds "Incoming (Partyraiser Remix)" -> stays distinct solo pick worth 100 pts!
+    const bramAddRemix = await p3.post('/api/tracks', {
+      spotifyUrl: 'https://open.spotify.com/track/8cDeK2wGLETKBW3PvgPWqT',
+    });
+    assert.equal(bramAddRemix.status, 201);
+    assert.equal(bramAddRemix.json.track.pickedByCount, 1);
+    assert.equal(bramAddRemix.json.track.points, 100);
+
+    // Timetable uses global pick count (3 -> 33 pts) even though each player assigned different slots
+    const tt = await p1.get('/api/timetable');
+    assert.equal(tt.status, 200);
+    const ttPromo = tt.json.slots.find((s) => s.id === promoSlot.id);
+    assert.equal(ttPromo.matchingPicks.length, 1);
+    assert.equal(ttPromo.matchingPicks[0].pickedByCount, 1);
+    assert.equal(ttPromo.matchingPicks[0].globalPickedByCount, 3);
+    assert.equal(ttPromo.matchingPicks[0].points, 33);
+
+    // Bram deletes his shared "Incoming" pick -> Sander & Lotte immediately rebound to 50 pts
+    const bramDel = await p3.del(`/api/tracks/${bramAddShared.json.track.id}`);
+    assert.equal(bramDel.status, 200);
+
+    const sanderAfterDel = await p1.get('/api/tracks/mine');
+    assert.equal(sanderAfterDel.json.tracks[0].pickedByCount, 2);
+    assert.equal(sanderAfterDel.json.tracks[0].points, 50);
+
+    // Lock draft and activate Live Mode
+    await admin.put('/api/admin/settings', { draftLocked: true, liveMode: true });
+
+    // Sander marks shared Incoming (50 pts) played; Bram marks solo Partyraiser Remix (100 pts) played
+    const p1Play = await p1.post(`/api/tracks/${sanderTrackId}/played`, {
+      clientEventId: 'split-pot-p1',
+    });
+    assert.equal(p1Play.status, 200);
+    assert.equal(p1Play.json.track.points, 50);
+
+    const p3Play = await p3.post(`/api/tracks/${bramAddRemix.json.track.id}/played`, {
+      clientEventId: 'split-pot-p3',
+    });
+    assert.equal(p3Play.status, 200);
+    assert.equal(p3Play.json.track.points, 100);
+
+    // Leaderboard ranks Bram #1 (100 pts) > Sander #2 (50 pts) > Lotte #3 (0 pts, potentialScore 50)
+    const liveState = await p2.get('/api/state');
+    const board = liveState.json.leaderboard.filter((r) => r.role === 'player');
+    assert.equal(board.length, 3);
+
+    assert.equal(board[0].username, 'Bram');
+    assert.equal(board[0].rank, 1);
+    assert.equal(board[0].score, 100);
+    assert.equal(board[0].playedCount, 1);
+    assert.equal(board[0].potentialScore, 100);
+    assert.equal(board[0].soloCount, 1);
+
+    assert.equal(board[1].username, 'Sander');
+    assert.equal(board[1].rank, 2);
+    assert.equal(board[1].score, 50);
+    assert.equal(board[1].playedCount, 1);
+    assert.equal(board[1].potentialScore, 50);
+    assert.equal(board[1].soloCount, 0);
+
+    assert.equal(board[2].username, 'Lotte');
+    assert.equal(board[2].rank, 3);
+    assert.equal(board[2].score, 0);
+    assert.equal(board[2].playedCount, 0);
+    assert.equal(board[2].potentialScore, 50);
+    assert.equal(board[2].soloCount, 0);
+
+    // Admin users endpoint reflects identical Split-Pot scores
+    const adminUsers = await admin.get('/api/admin/users');
+    assert.equal(adminUsers.status, 200);
+    const bramAdmin = adminUsers.json.users.find((u) => u.username === 'Bram');
+    const sanderAdmin = adminUsers.json.users.find((u) => u.username === 'Sander');
+    assert.equal(bramAdmin.score, 100);
+    assert.equal(sanderAdmin.score, 50);
+  } finally {
+    await srv.stop();
+  }
+});

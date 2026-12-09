@@ -37,7 +37,7 @@ import {
 import { closeSpotifyPlayer } from './components/spotifyPlayer.js';
 import { renderTimetable, stopTimetableClock } from './components/timetable.js';
 import { store } from './state.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, getTrackPoints } from './utils.js';
 
 const POLL_INTERVAL_MS = 12000;
 const ACTIVE_TAB_KEY = 'thunderapp_active_tab';
@@ -137,14 +137,26 @@ async function pollState() {
         : '';
     const data = await apiFetch(`/api/state${sinceParam}`);
 
-    const mergedTracks = mergeQueuedOptimisticTracks(data.myTracks || []);
-    const queuedCountForMe = mergedTracks.filter(
-      (t, idx) => t.played && !(data.myTracks[idx]?.played)
-    ).length;
+    const serverTracks = data.myTracks || [];
+    const mergedTracks = mergeQueuedOptimisticTracks(serverTracks);
+    let queuedCountForMe = 0;
+    let queuedPointsForMe = 0;
+    mergedTracks.forEach((t, idx) => {
+      if (t.played && !(serverTracks[idx]?.played)) {
+        queuedCountForMe += 1;
+        queuedPointsForMe += getTrackPoints(t);
+      }
+    });
 
     const myId = store.state.user.id;
     const leaderboard = (data.leaderboard || []).map((row) =>
-      row.id === myId ? { ...row, score: row.score + queuedCountForMe } : row
+      row.id === myId
+        ? {
+            ...row,
+            score: row.score + queuedPointsForMe,
+            playedCount: (row.playedCount ?? 0) + queuedCountForMe,
+          }
+        : row
     );
 
     const prevLocked = store.state.draftLocked;
@@ -169,7 +181,6 @@ async function pollState() {
         new Date(data.serverTime).getTime() - Date.now(),
       leaderboard,
       myTracks: mergedTracks,
-      groupSuggestions: data.groupSuggestions || [],
       timetableSlots: Array.isArray(data.timetableSlots)
         ? data.timetableSlots
         : store.state.timetableSlots,
@@ -365,7 +376,9 @@ function renderShell(state) {
     ...(isAdmin ? [{ id: 'admin', label: 'ADMIN', icon: ICONS.admin }] : []),
   ];
 
-  const myScore = state.myTracks.filter((t) => t.played).length;
+  const myScore = state.myTracks
+    .filter((t) => t.played)
+    .reduce((sum, t) => sum + getTrackPoints(t), 0);
   const shellSignature = JSON.stringify({
     userId: state.user.id,
     role: state.user.role,
@@ -391,7 +404,7 @@ function renderShell(state) {
                   isMe: true,
                 })}</span>
                 <span id="header-user-name" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
-                <span id="header-score-pill" class="user-pill-score">${myScore}/${state.maxTracks}</span>
+                <span id="header-score-pill" class="user-pill-score">${myScore} PTS</span>
               </button>
             </div>
             <div class="header-center">
@@ -495,7 +508,7 @@ function renderShell(state) {
   // Update header score pill & avatar without rebuilding the entire shell
   const scorePill = app.querySelector('#header-score-pill');
   if (scorePill) {
-    scorePill.textContent = `${myScore}/${state.maxTracks}`;
+    scorePill.textContent = `${myScore} PTS`;
   }
 
   const nextAvatarUrl = state.user.avatarUrl || '';

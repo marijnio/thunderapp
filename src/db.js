@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { normalizeTrackKey } from './normalize.js';
+import { BASE_TRACK_POINTS } from './scoring.js';
 
 export function initDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -77,6 +79,7 @@ export function initDb(dbPath) {
       artist TEXT NOT NULL,
       title TEXT NOT NULL,
       event_type TEXT NOT NULL CHECK (event_type IN ('played', 'unplayed')),
+      points INTEGER NOT NULL DEFAULT ${BASE_TRACK_POINTS},
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -121,6 +124,42 @@ export function initDb(dbPath) {
     db.exec(
       "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"
     );
+  }
+
+  const scoreEventColumns = new Set(
+    db.prepare('PRAGMA table_info(score_events)').all().map((col) => col.name)
+  );
+  if (!scoreEventColumns.has('points')) {
+    db.exec(
+      `ALTER TABLE score_events ADD COLUMN points INTEGER NOT NULL DEFAULT ${BASE_TRACK_POINTS}`
+    );
+  }
+
+  const trackRows = db
+    .prepare('SELECT id, user_id, artist, title, track_key FROM tracks')
+    .all();
+  const pendingKeyUpdates = [];
+  for (const row of trackRows) {
+    const nextKey = normalizeTrackKey(row.artist, row.title);
+    if (nextKey && nextKey !== row.track_key) {
+      pendingKeyUpdates.push({ id: row.id, userId: row.user_id, nextKey });
+    }
+  }
+  if (pendingKeyUpdates.length > 0) {
+    const findConflict = db.prepare(
+      'SELECT id FROM tracks WHERE user_id = ? AND track_key = ? AND id != ?'
+    );
+    const updateTrackKey = db.prepare(
+      'UPDATE tracks SET track_key = ? WHERE id = ?'
+    );
+    db.transaction(() => {
+      for (const item of pendingKeyUpdates) {
+        const conflict = findConflict.get(item.userId, item.nextKey, item.id);
+        if (!conflict) {
+          updateTrackKey.run(item.nextKey, item.id);
+        }
+      }
+    })();
   }
 
   return db;

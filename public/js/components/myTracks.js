@@ -6,8 +6,12 @@ import {
 } from '../api.js';
 import { store } from '../state.js';
 import {
+  BASE_TRACK_POINTS,
   escapeHtml,
+  formatPts,
   generateUuid,
+  getOtherPickers,
+  getTrackPoints,
   safeExternalUrl,
   sortTracksByAppearance,
 } from '../utils.js';
@@ -26,16 +30,46 @@ function looksLikeSpotifyUrl(value) {
   ) || /^spotify:track:[A-Za-z0-9]{22}$/i.test(trimmed);
 }
 
-function renderVerifiedPreview(track) {
+function renderVerifiedPreview(previewTrack, { isExisting = false } = {}) {
+  const alreadyPickedByMe = Boolean(previewTrack?.alreadyPickedByMe);
+  const otherPickers = Array.isArray(previewTrack?.otherPickers)
+    ? previewTrack.otherPickers
+    : getOtherPickers(previewTrack, store.state.user);
+  const pts = Number.isFinite(Number(previewTrack?.pointsIfPicked))
+    ? Number(previewTrack.pointsIfPicked)
+    : getTrackPoints(previewTrack);
+
+  let bannerHtml = '';
+  if (alreadyPickedByMe) {
+    bannerHtml = `
+      <div class="verify-uniqueness-banner verify-uniqueness-banner--dup">
+        ALREADY IN YOUR LIST
+      </div>
+    `;
+  } else if (otherPickers.length === 0) {
+    bannerHtml = `
+      <div class="verify-uniqueness-banner verify-uniqueness-banner--solo">
+        SOLO PICK · WORTH ${formatPts(pts, { signed: true })}
+      </div>
+    `;
+  } else {
+    bannerHtml = `
+      <div class="verify-uniqueness-banner verify-uniqueness-banner--shared">
+        SHARED WITH ${escapeHtml(otherPickers.join(', '))} · WORTH ${formatPts(pts, { signed: true })}${isExisting ? '' : ' IF ADDED'}
+      </div>
+    `;
+  }
+
   return `
     <div class="spotify-preview-card">
-      ${renderTrackArt(track, { size: 64 })}
+      ${renderTrackArt(previewTrack, { size: 64 })}
       <div class="spotify-preview-info">
         <div class="badge badge-yellow" style="margin-bottom:4px;">✓ VERIFIED</div>
-        <div class="track-artist" style="font-size:20px;">${escapeHtml(track.artist)}</div>
-        <div class="track-title" style="font-size:14px;">${escapeHtml(track.title)}</div>
+        <div class="track-artist" style="font-size:20px;">${escapeHtml(previewTrack.artist)}</div>
+        <div class="track-title" style="font-size:14px;">${escapeHtml(previewTrack.title)}</div>
       </div>
     </div>
+    ${bannerHtml}
   `;
 }
 
@@ -95,17 +129,6 @@ function openTrackFormModal({ track = null, onSaved }) {
   const maxTracks = store.state.maxTracks;
   const slots = getAvailableSlots();
   const initialSlotId = track?.expectedSlotId ?? '';
-  const myKeys = new Set(store.state.myTracks.map((t) => t.trackKey));
-  const mySpotifyIds = new Set(
-    store.state.myTracks.map((t) => t.spotifyTrackId).filter(Boolean)
-  );
-  const suggestions = (store.state.groupSuggestions || []).filter(
-    (s) =>
-      s.spotifyTrackId &&
-      !myKeys.has(s.trackKey) &&
-      !mySpotifyIds.has(s.spotifyTrackId)
-  );
-
   const initialUrl = track?.listenUrl || '';
 
   root.innerHTML = `
@@ -138,13 +161,13 @@ function openTrackFormModal({ track = null, onSaved }) {
               </button>
             </div>
             <div class="field-hint">
-              Paste a Spotify track share link — artist, title, and album art load automatically.
+              Paste a Spotify track share link — artist, title, album art, and uniqueness points load automatically.
             </div>
           </div>
 
           <div id="track-preview-slot" class="field-group" ${isEdit && track?.spotifyTrackId ? '' : 'hidden'
     }>
-            ${isEdit && track?.spotifyTrackId ? renderVerifiedPreview(track) : ''}
+            ${isEdit && track?.spotifyTrackId ? renderVerifiedPreview(track, { isExisting: true }) : ''}
           </div>
 
           <div class="field-group">
@@ -165,31 +188,6 @@ function openTrackFormModal({ track = null, onSaved }) {
               Pick whichever lineup artist you think will play this track (any artist can play any track — you still score whoever plays it).
             </div>
           </div>
-
-          ${!isEdit && suggestions.length > 0
-      ? `
-            <div class="field-group">
-              <div class="field-label">Or Copy a Friend's Pick</div>
-              <div class="suggestion-chips">
-                ${suggestions
-        .slice(0, 10)
-        .map(
-          (s, idx) => `
-                  <button type="button" class="suggestion-chip" data-suggest-idx="${idx}">
-                    ${renderTrackArt(s, { size: 38 })}
-                    <span class="suggestion-chip-text">
-                      <strong class="font-display" style="font-size:16px;">${escapeHtml(s.artist)}</strong>
-                      <span style="color:var(--muted);font-size:13px;"> — ${escapeHtml(s.title)}</span>
-                    </span>
-                  </button>
-                `
-        )
-        .join('')}
-              </div>
-            </div>
-          `
-      : ''
-    }
 
           <button id="track-modal-submit" type="submit" class="btn btn-yellow btn-block">
             ${isEdit ? 'SAVE CHANGES' : `ADD TO MY ${maxTracks}`}
@@ -243,7 +241,10 @@ function openTrackFormModal({ track = null, onSaved }) {
     try {
       const data = await apiFetch('/api/tracks/spotify/resolve', {
         method: 'POST',
-        body: { spotifyUrl: trimmed },
+        body: {
+          spotifyUrl: trimmed,
+          ...(isEdit && track?.id ? { excludeTrackId: track.id } : {}),
+        },
       });
       if (seq !== lookupSeq || !root.querySelector('#track-modal-form')) {
         return null;
@@ -311,25 +312,6 @@ function openTrackFormModal({ track = null, onSaved }) {
         verifyUrl(urlInput.value, { silentEmpty: true });
       }, 400);
     }
-  });
-
-  root.querySelectorAll('[data-suggest-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.suggestIdx);
-      const item = suggestions[idx];
-      if (!item) return;
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-      }
-      lookupSeq += 1;
-      errorBox.hidden = true;
-      urlInput.value =
-        item.listenUrl ||
-        `https://open.spotify.com/track/${item.spotifyTrackId}`;
-      previewSlot.hidden = false;
-      previewSlot.innerHTML = renderVerifiedPreview(item);
-    });
   });
 
   root.querySelector('#track-modal-form')?.addEventListener('submit', async (e) => {
@@ -537,6 +519,16 @@ function openConfirmPlayedModal(track, { onConfirm }) {
   const root = document.getElementById('inspect-modal-root');
   if (!root) return;
 
+  const pts = getTrackPoints(track);
+  const pickCount = Math.max(1, track.pickedByCount || 1);
+  const otherPickers = getOtherPickers(track, store.state.user);
+  const payoutText =
+    pickCount <= 1
+      ? `WORTH ${formatPts(pts, { signed: true })} · SOLO PICK!`
+      : `WORTH ${formatPts(pts, { signed: true })} · SHARED BY ${pickCount} PLAYERS${
+          otherPickers.length > 0 ? ` (${escapeHtml(otherPickers.join(', '))})` : ''
+        }`;
+
   let keyHandler = null;
   const close = () => {
     if (keyHandler) {
@@ -553,7 +545,7 @@ function openConfirmPlayedModal(track, { onConfirm }) {
           <h3 class="modal-title" id="confirm-played-title" style="color:var(--yellow);">HEARD IT LIVE?</h3>
           <button id="confirm-played-close" type="button" class="icon-circle-btn" aria-label="Close">✕</button>
         </div>
-        <div class="track-card" style="padding:12px 14px;margin-bottom:14px;">
+        <div class="track-card" style="padding:12px 14px;margin-bottom:10px;">
           <div class="track-row-with-art">
             ${renderTrackArt(track, { size: 48 })}
             <div style="min-width:0;flex:1;">
@@ -561,6 +553,9 @@ function openConfirmPlayedModal(track, { onConfirm }) {
               <div class="track-title">${escapeHtml(track.title)}</div>
             </div>
           </div>
+        </div>
+        <div class="verify-uniqueness-banner ${pickCount <= 1 ? 'verify-uniqueness-banner--solo' : 'verify-uniqueness-banner--shared'}" style="margin-bottom:14px;">
+          ${payoutText}
         </div>
         <p style="margin:0 0 16px;font-size:15px;line-height:1.45;">
           Press yes to confirm you heard this song being played live just now.
@@ -595,6 +590,8 @@ function triggerMarkPlayed(track, { onSyncNeeded }) {
   if (!latest || latest.played) return;
   const clientEventId = generateUuid();
   const playedAt = new Date().toISOString();
+  const pts = getTrackPoints(track);
+  const pickedByCount = Math.max(1, track.pickedByCount || 1);
 
   // Optimistic update
   const updatedTracks = store.state.myTracks.map((t) =>
@@ -602,7 +599,13 @@ function triggerMarkPlayed(track, { onSyncNeeded }) {
   );
   const myId = store.state.user?.id;
   const updatedBoard = store.state.leaderboard.map((row) =>
-    row.id === myId ? { ...row, score: row.score + 1 } : row
+    row.id === myId
+      ? {
+          ...row,
+          score: row.score + pts,
+          playedCount: (row.playedCount ?? 0) + 1,
+        }
+      : row
   );
   store.setState({ myTracks: updatedTracks, leaderboard: updatedBoard });
   store.saveSnapshot();
@@ -614,10 +617,16 @@ function triggerMarkPlayed(track, { onSyncNeeded }) {
   // Defer server sync for 5 seconds so accidental taps undone in time never trigger friends' banners
   enqueuePlayed(track.id, clientEventId, playedAt, 5000);
 
-  showMemeModal({ artist: track.artist, title: track.title });
+  showMemeModal({
+    artist: track.artist,
+    title: track.title,
+    points: pts,
+    pickedByCount,
+  });
   showUndoToast({
     artist: track.artist,
     title: track.title,
+    points: pts,
     durationMs: 5000,
     onUndo: () => {
       cancelQueuedPlayed(clientEventId);
@@ -626,7 +635,13 @@ function triggerMarkPlayed(track, { onSyncNeeded }) {
         t.id === track.id ? { ...t, played: false, playedAt: null } : t
       );
       const revertedBoard = store.state.leaderboard.map((row) =>
-        row.id === myId ? { ...row, score: Math.max(0, row.score - 1) } : row
+        row.id === myId
+          ? {
+              ...row,
+              score: Math.max(0, row.score - pts),
+              playedCount: Math.max(0, (row.playedCount ?? 1) - 1),
+            }
+          : row
       );
       store.setState({ myTracks: revertedTracks, leaderboard: revertedBoard });
       store.saveSnapshot();
@@ -651,6 +666,17 @@ export function renderMyTracks(container, { refreshState }) {
   const effectiveMode = draftLocked ? 'rave' : trackMode;
   const totalCount = sortedTracks.length;
   const playedCount = sortedTracks.filter((t) => t.played).length;
+  const earnedPoints = sortedTracks
+    .filter((t) => t.played)
+    .reduce((sum, t) => sum + getTrackPoints(t), 0);
+  const potentialPoints = sortedTracks.reduce(
+    (sum, t) => sum + getTrackPoints(t),
+    0
+  );
+  const soloCount = sortedTracks.filter(
+    (t) => Math.max(1, t.pickedByCount || 1) <= 1
+  ).length;
+  const sharedCount = totalCount - soloCount;
   const queuedIds = getQueuedTrackIds();
 
   let filteredRaveTracks = sortedTracks;
@@ -665,19 +691,25 @@ export function renderMyTracks(container, { refreshState }) {
   const counterText =
     effectiveMode === 'draft'
       ? `${totalCount} / ${maxTracks}`
-      : `${playedCount} / ${totalCount || maxTracks}`;
+      : `${earnedPoints} PTS`;
   const pct =
     effectiveMode === 'draft'
       ? Math.min(100, Math.round((totalCount / maxTracks) * 100))
-      : totalCount > 0
-        ? Math.min(100, Math.round((playedCount / totalCount) * 100))
+      : potentialPoints > 0
+        ? Math.min(100, Math.round((earnedPoints / potentialPoints) * 100))
         : 0;
+  const counterSub =
+    effectiveMode === 'draft'
+      ? totalCount > 0
+        ? `MAX POTENTIAL: ${potentialPoints} PTS · ${soloCount} SOLO · ${sharedCount} SHARED`
+        : `${BASE_TRACK_POINTS} PTS SOLO · SHARED PICKS SPLIT ${BASE_TRACK_POINTS} PTS`
+      : `${playedCount} / ${totalCount || maxTracks} HEARD · MAX ${potentialPoints} PTS`;
 
   const modeDescription =
     effectiveMode === 'draft'
-      ? `Paste Spotify links for up to ${maxTracks} tracks you expect to hear at Thunderdome, and optionally tag which set you think will play each one. Anyone can play any track — you still score whoever plays it.`
+      ? `Paste Spotify links for up to ${maxTracks} tracks you expect to hear at Thunderdome. Solo picks score ${BASE_TRACK_POINTS} PTS — shared picks split ${BASE_TRACK_POINTS} PTS among everyone who picked them. Anyone can play any track!`
       : liveMode
-        ? 'Hear one of your tracks being played live? Tap it below and confirm to score a point.'
+        ? 'Hear one of your tracks being played live? Tap it below and confirm to score its points.'
         : 'Live mode is currently locked by the admin. You can browse your tracks here — tap-to-score unlocks once live mode is activated.';
 
   container.innerHTML = `
@@ -741,6 +773,7 @@ export function renderMyTracks(container, { refreshState }) {
       <div class="counter-bar-track">
         <div class="counter-bar-fill" style="width:${pct}%"></div>
       </div>
+      <div class="counter-sub">${counterSub}</div>
     </div>
 
     ${effectiveMode === 'draft'
@@ -768,6 +801,14 @@ export function renderMyTracks(container, { refreshState }) {
           ${sortedTracks
           .map((track) => {
             const playBtn = renderPlayActionButton(track);
+            const pts = getTrackPoints(track);
+            const pickCount = Math.max(1, track.pickedByCount || 1);
+            const otherPickers = getOtherPickers(track, store.state.user);
+            const ptsBadge = `<span class="badge ${pickCount <= 1 ? 'badge-solo' : 'badge-shared'}">${pts} ${pts === 1 ? 'PT' : 'PTS'} · ${pickCount <= 1 ? 'SOLO' : `${pickCount} PICKS`}</span>`;
+            const sharedNote =
+              otherPickers.length > 0
+                ? `<div class="shared-with-note">Shared with ${escapeHtml(otherPickers.join(', '))}</div>`
+                : '';
             return `
               <div class="track-card track-card--draft ${track.played ? 'track-card--played' : ''}">
                 <div class="track-main">
@@ -776,9 +817,13 @@ export function renderMyTracks(container, { refreshState }) {
                     <div style="min-width:0;flex:1;">
                       <div class="track-artist">${escapeHtml(track.artist)}</div>
                       <div class="track-title">${escapeHtml(track.title)}</div>
+                      <div class="track-meta-row" style="margin-top:6px;">
+                        ${ptsBadge}
+                      </div>
+                      ${sharedNote}
                     </div>
                   </div>
-                  ${track.played ? `<span class="played-stamp">HEARD IT!</span>` : ''}
+                  ${track.played ? `<span class="played-stamp">HEARD IT! +${pts}</span>` : ''}
                 </div>
 
                 <div class="track-actions-row">
@@ -844,6 +889,14 @@ export function renderMyTracks(container, { refreshState }) {
             const isQueued = queuedIds.has(track.id);
             const canTapToScore = liveMode && !track.played;
             const playBtn = renderPlayActionButton(track, { stopCardClick: true });
+            const pts = getTrackPoints(track);
+            const pickCount = Math.max(1, track.pickedByCount || 1);
+            const otherPickers = getOtherPickers(track, store.state.user);
+            const ptsBadge = `<span class="badge ${pickCount <= 1 ? 'badge-solo' : 'badge-shared'}">${pts} ${pts === 1 ? 'PT' : 'PTS'} · ${pickCount <= 1 ? 'SOLO' : `${pickCount} PICKS`}</span>`;
+            const sharedNote =
+              otherPickers.length > 0
+                ? `<div class="shared-with-note">Shared with ${escapeHtml(otherPickers.join(', '))}</div>`
+                : '';
             return `
               <div
                 class="track-card track-card--rave ${track.played ? 'track-card--played' : !liveMode ? 'track-card--locked' : ''}"
@@ -860,23 +913,20 @@ export function renderMyTracks(container, { refreshState }) {
                       <div style="min-width:0;flex:1;">
                         <div class="track-artist">${escapeHtml(track.artist)}</div>
                         <div class="track-title">${escapeHtml(track.title)}</div>
-                        ${playBtn || isQueued || track.expectedSlot
-                ? `
-                          <div class="track-meta-row" style="margin-top:6px;">
-                            ${renderSetBadge(track.expectedSlot)}
-                            ${playBtn}
-                            ${isQueued
+                        <div class="track-meta-row" style="margin-top:6px;">
+                          ${ptsBadge}
+                          ${renderSetBadge(track.expectedSlot)}
+                          ${playBtn}
+                          ${isQueued
                   ? `<span class="badge badge-danger">SYNC QUEUED</span>`
                   : ''
                 }
-                          </div>
-                        `
-                : ''
-              }
+                        </div>
+                        ${sharedNote}
                       </div>
                     </div>
                     ${track.played
-                ? `<span class="played-stamp">HEARD IT! +1</span>`
+                ? `<span class="played-stamp">HEARD IT! +${pts}</span>`
                 : liveMode
                   ? `<span class="badge badge-yellow-outline">HEARD IT!</span>`
                   : `<span class="badge badge-dark">🔒 LOCKED</span>`

@@ -844,6 +844,16 @@ a {
   transition: width 0.25s ease;
 }
 
+.counter-sub {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 /* ---------- Track Cards (Draft + Game) ---------- */
 .track-list {
   display: flex;
@@ -962,6 +972,24 @@ a {
 .badge-danger {
   background: var(--danger);
   color: #ffffff;
+}
+
+.badge-solo {
+  background: var(--yellow);
+  color: #000000;
+}
+
+.badge-shared {
+  background: rgba(255, 166, 0, 0.14);
+  color: #ffb84d;
+  border: 1px solid rgba(255, 166, 0, 0.45);
+}
+
+.shared-with-note {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.3;
 }
 
 .track-actions-row {
@@ -2178,36 +2206,33 @@ a {
   margin-bottom: 6px;
 }
 
-.suggestion-chips {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
+.verify-uniqueness-banner {
   margin-top: 8px;
-}
-
-.suggestion-chip {
-  width: 100%;
-  text-align: left;
-  background: #000000;
-  border: 1px solid #303038;
   padding: 8px 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.35;
 }
 
-.suggestion-chip:hover {
-  border-color: var(--yellow);
+.verify-uniqueness-banner--solo {
+  background: var(--yellow-dim);
+  border: 1px solid rgba(245, 230, 0, 0.5);
+  color: var(--yellow);
 }
 
-.suggestion-chip-text {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.verify-uniqueness-banner--shared {
+  background: rgba(255, 166, 0, 0.14);
+  border: 1px solid rgba(255, 166, 0, 0.5);
+  color: #ffb84d;
+}
+
+.verify-uniqueness-banner--dup {
+  background: var(--danger-dim);
+  border: 1px solid rgba(255, 34, 51, 0.55);
+  color: #ffd6da;
 }
 
 /* ---------- Track Album Art & Spotify Preview ---------- */

@@ -1,5 +1,6 @@
 import { avatarUrlFromFile } from './avatars.js';
 import { getMaxTracks } from './db.js';
+import { BASE_TRACK_POINTS, calculateTrackPoints } from './scoring.js';
 import { extractSpotifyTrackId } from './spotify.js';
 
 export function listTimetableSlots(db) {
@@ -48,6 +49,7 @@ export function buildPickMap(db) {
 
 export function mapTrackRow(row, pickMap, slotMap = null) {
   const pickedByUsers = pickMap.get(row.track_key) ?? [];
+  const points = calculateTrackPoints(pickedByUsers.length || 1);
   const expectedSlotId = row.expected_slot_id ?? null;
   const matchedSlot =
     expectedSlotId && slotMap ? slotMap.get(expectedSlotId) ?? null : null;
@@ -80,6 +82,7 @@ export function mapTrackRow(row, pickMap, slotMap = null) {
     updatedAt: row.updated_at,
     pickedByCount: pickedByUsers.length,
     pickedByUsers,
+    points,
   };
 }
 
@@ -108,43 +111,101 @@ export function listUserTracks(db, userId) {
 }
 
 export function buildLeaderboard(db) {
-  const rows = db
+  const users = db
     .prepare(
       `SELECT
          u.id,
          u.username,
          COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
          u.role,
-         u.avatar_file AS avatarFile,
-         COUNT(t.id) AS totalTracks,
-         COALESCE(SUM(CASE WHEN t.played = 1 THEN 1 ELSE 0 END), 0) AS score,
-         MAX(CASE WHEN t.played = 1 THEN t.played_at ELSE NULL END) AS lastScoredAt
-       FROM users u
-       LEFT JOIN tracks t ON t.user_id = u.id
-       GROUP BY u.id
-       ORDER BY score DESC, totalTracks DESC, displayName COLLATE NOCASE ASC`
+         u.avatar_file AS avatarFile
+       FROM users u`
     )
     .all();
 
+  const tracks = db
+    .prepare(
+      `SELECT user_id AS userId, track_key AS trackKey, played, played_at AS playedAt
+       FROM tracks`
+    )
+    .all();
+
+  const pickCountByKey = new Map();
+  for (const t of tracks) {
+    pickCountByKey.set(t.trackKey, (pickCountByKey.get(t.trackKey) || 0) + 1);
+  }
+
+  const statsByUser = new Map();
+  for (const u of users) {
+    statsByUser.set(u.id, {
+      totalTracks: 0,
+      playedCount: 0,
+      score: 0,
+      potentialScore: 0,
+      soloCount: 0,
+      lastScoredAt: null,
+    });
+  }
+
+  for (const t of tracks) {
+    const stats = statsByUser.get(t.userId);
+    if (!stats) continue;
+    const pickCount = pickCountByKey.get(t.trackKey) || 1;
+    const pts = calculateTrackPoints(pickCount);
+    stats.totalTracks += 1;
+    stats.potentialScore += pts;
+    if (pickCount === 1) {
+      stats.soloCount += 1;
+    }
+    if (t.played === 1) {
+      stats.playedCount += 1;
+      stats.score += pts;
+      if (t.playedAt && (!stats.lastScoredAt || t.playedAt > stats.lastScoredAt)) {
+        stats.lastScoredAt = t.playedAt;
+      }
+    }
+  }
+
   const maxTracks = getMaxTracks(db);
+  const maxPossibleScore = maxTracks * BASE_TRACK_POINTS;
+
+  const aggregated = users.map((u) => {
+    const stats = statsByUser.get(u.id);
+    return {
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      role: u.role,
+      avatarUrl: avatarUrlFromFile(u.avatarFile),
+      score: stats.score,
+      playedCount: stats.playedCount,
+      potentialScore: stats.potentialScore,
+      soloCount: stats.soloCount,
+      totalTracks: stats.totalTracks,
+      maxTracks,
+      maxPossibleScore,
+      lastScoredAt: stats.lastScoredAt,
+    };
+  });
+
+  aggregated.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.playedCount - a.playedCount ||
+      b.totalTracks - a.totalTracks ||
+      a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base' })
+  );
+
   let currentRank = 0;
   let lastScore = null;
-  return rows.map((row, index) => {
+  return aggregated.map((row, index) => {
     if (row.score !== lastScore) {
       currentRank = index + 1;
       lastScore = row.score;
     }
     return {
       rank: currentRank,
-      id: row.id,
-      username: row.username,
-      displayName: row.displayName,
-      role: row.role,
-      avatarUrl: avatarUrlFromFile(row.avatarFile),
-      score: row.score,
-      totalTracks: row.totalTracks,
-      maxTracks,
-      lastScoredAt: row.lastScoredAt || null,
+      ...row,
     };
   });
 }

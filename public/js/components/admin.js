@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
-import { escapeHtml, sortTracksByAppearance } from '../utils.js';
+import { escapeHtml, getTrackPoints, sortTracksByAppearance } from '../utils.js';
 import { renderAvatar } from './avatar.js';
 import { renderTrackArt } from './spotifyPlayer.js';
 
@@ -313,7 +313,7 @@ export async function renderAdmin(container, { refreshState }) {
                   }
                 </div>
                 <div style="font-size:12px;color:var(--muted);">
-                  ${u.trackCount} tracks · ${u.playedCount} heard
+                  ${u.score ?? 0} pts · ${u.trackCount} tracks · ${u.playedCount} heard
                 </div>
               </div>
             </div>
@@ -374,7 +374,10 @@ export async function renderAdmin(container, { refreshState }) {
       <div class="track-list">
         ${tracks
           .map(
-            (t) => `
+            (t) => {
+              const pts = getTrackPoints(t);
+              const pickCount = Math.max(1, t.pickedByCount || 1);
+              return `
           <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px 14px;">
             <div class="track-main">
               <div class="track-row-with-art" style="flex:1;">
@@ -382,6 +385,7 @@ export async function renderAdmin(container, { refreshState }) {
                 <div style="min-width:0;flex:1;">
                   <div class="track-meta-row" style="margin-bottom:6px;">
                     <span class="badge badge-dark">${escapeHtml(t.displayName || t.username)}</span>
+                    <span class="badge ${pickCount <= 1 ? 'badge-solo' : 'badge-shared'}">${pts} ${pts === 1 ? 'PT' : 'PTS'}</span>
                     ${
                       t.expectedSlot
                         ? `<span class="badge badge-dark">SET: ${escapeHtml(t.expectedSlot.artist)} · ${escapeHtml(t.expectedSlot.startTime)}</span>`
@@ -402,7 +406,8 @@ export async function renderAdmin(container, { refreshState }) {
               </button>
             </div>
           </div>
-        `
+        `;
+            }
           )
           .join('')}
       </div>

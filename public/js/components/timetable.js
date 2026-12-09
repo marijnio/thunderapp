@@ -3,6 +3,7 @@ import { store } from '../state.js';
 import {
   addDaysYmd,
   escapeHtml,
+  getTrackPoints,
   getZonedParts,
   safeExternalUrl,
 } from '../utils.js';
@@ -145,6 +146,9 @@ function openSlotPicksModal(slot) {
                   : safeUrl
                     ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-yellow-outline">▶ LISTEN ↗</a>`
                     : '';
+                const globalCount = p.globalPickedByCount ?? p.pickedByCount ?? 1;
+                const pts = getTrackPoints({ ...p, pickedByCount: globalCount });
+                const ptsBadge = `<span class="badge ${globalCount <= 1 ? 'badge-solo' : 'badge-shared'}">${pts} ${pts === 1 ? 'PT' : 'PTS'} · ${globalCount <= 1 ? 'SOLO' : `${globalCount} PICKS`}</span>`;
                 return `
                 <div class="track-card ${p.playedCount > 0 ? 'track-card--played' : ''}" style="padding:12px;">
                   <div class="track-main">
@@ -158,6 +162,7 @@ function openSlotPicksModal(slot) {
                     ${p.playedCount > 0 ? `<span class="played-stamp" style="font-size:13px;">HEARD IT!</span>` : ''}
                   </div>
                   <div class="track-meta-row">
+                    ${ptsBadge}
                     <span class="badge badge-dark">
                       PREDICTED BY: ${escapeHtml(p.pickedByUsers.join(', '))}
                     </span>

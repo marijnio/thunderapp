@@ -14,10 +14,19 @@ export function dismissUndoToast() {
   if (root) root.innerHTML = '';
 }
 
-export function showUndoToast({ artist, title, durationMs = 5000, onUndo }) {
+export function showUndoToast({
+  artist,
+  title,
+  points = 100,
+  durationMs = 5000,
+  onUndo,
+}) {
   dismissUndoToast();
   const root = document.getElementById('undo-toast-root');
   if (!root) return;
+
+  const pts = Math.max(1, Math.round(Number(points) || 100));
+  const unit = pts === 1 ? 'PT' : 'PTS';
 
   root.innerHTML = `
     <div class="undo-toast-wrap">
@@ -25,7 +34,7 @@ export function showUndoToast({ artist, title, durationMs = 5000, onUndo }) {
         <div class="undo-toast-body">
           <div class="undo-toast-text">
             <div class="font-display" style="color:var(--yellow);font-size:17px;letter-spacing:0.05em;">
-              HEARD IT! (+1 PT)
+              HEARD IT! (+${pts} ${unit})
             </div>
             <div style="color:#fff;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;">
               ${escapeHtml(artist)} — ${escapeHtml(title)}
@@ -67,13 +76,20 @@ function showNextBanner() {
   const root = document.getElementById('live-banner-root');
   if (!next || !root) return;
 
+  const pts = Number(next.points);
+  const hasPts = Number.isFinite(pts) && pts > 0;
+  const roundedPts = hasPts ? Math.round(pts) : 0;
+  const headline = hasPts
+    ? `🔥 ${escapeHtml(next.username)} SCORED +${roundedPts} ${roundedPts === 1 ? 'PT' : 'PTS'}!`
+    : `🔥 ${escapeHtml(next.username)} JUST SCORED!`;
+
   bannerShowing = true;
   root.innerHTML = `
     <div class="live-banner-wrap">
       <div class="live-banner" role="status">
         <div style="min-width:0;">
           <div class="font-display" style="color:var(--yellow);font-size:17px;letter-spacing:0.04em;">
-            🔥 ${escapeHtml(next.username)} JUST SCORED!
+            ${headline}
           </div>
           <div style="font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             ${escapeHtml(next.artist)} — ${escapeHtml(next.title)}

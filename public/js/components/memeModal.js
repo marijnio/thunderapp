@@ -214,12 +214,15 @@ export function closeMemeModal() {
   if (root) root.innerHTML = '';
 }
 
-export function showMemeModal({ artist, title }) {
+export function showMemeModal({ artist, title, points = 100, pickedByCount = 1 }) {
   closeMemeModal();
   const root = document.getElementById('meme-modal-root');
   if (!root) return;
 
   const memeUrl = pickRandomMeme(store.state.memes);
+  const pts = Math.max(1, Math.round(Number(points) || 100));
+  const count = Math.max(1, Math.round(Number(pickedByCount) || 1));
+  const kickerText = `+${pts} ${pts === 1 ? 'PT' : 'PTS'}${count <= 1 ? ' · SOLO PICK!' : ''}`;
 
   const fallbackMarkup = `
     <div class="meme-fallback">
@@ -232,7 +235,7 @@ export function showMemeModal({ artist, title }) {
   root.innerHTML = `
     <div class="meme-overlay" id="meme-backdrop" role="dialog" aria-modal="true" aria-label="Track heard celebration">
       <canvas class="meme-confetti-canvas" id="meme-confetti-canvas" aria-hidden="true"></canvas>
-      <div class="meme-kicker">+1 POINT</div>
+      <div class="meme-kicker">${escapeHtml(kickerText)}</div>
       <div class="meme-frame" id="meme-frame">
         ${
           memeUrl

@@ -12,7 +12,7 @@ function createMockContainer() {
   };
 }
 
-test('renderLeaderboard renders SCORE micro-label, row values, rank styling, and current user highlight', (t) => {
+test('renderLeaderboard renders SCORE micro-label, PTS row values, leader-relative bars, and current user highlight', (t) => {
   t.after(() => store.reset());
 
   store.setState({
@@ -25,7 +25,9 @@ test('renderLeaderboard renders SCORE micro-label, row values, rank styling, and
         rank: 1,
         username: 'marijn',
         displayName: 'Marijn',
-        score: 3,
+        score: 250,
+        playedCount: 3,
+        potentialScore: 650,
         totalTracks: 7,
         maxTracks: 15,
         avatarUrl: '',
@@ -33,10 +35,24 @@ test('renderLeaderboard renders SCORE micro-label, row values, rank styling, and
       {
         id: 2,
         rank: 2,
+        username: 'sander',
+        displayName: 'Sander',
+        score: 125,
+        playedCount: 2,
+        potentialScore: 500,
+        totalTracks: 6,
+        maxTracks: 15,
+        avatarUrl: '',
+      },
+      {
+        id: 3,
+        rank: 3,
         username: 'jeroen',
         displayName: 'Jeroen',
         score: 0,
-        totalTracks: 0,
+        playedCount: 0,
+        potentialScore: 300,
+        totalTracks: 4,
         maxTracks: 15,
         avatarUrl: '',
       },
@@ -48,23 +64,29 @@ test('renderLeaderboard renders SCORE micro-label, row values, rank styling, and
 
   assert.match(
     container.innerHTML,
-    /Tap any player to inspect their 15 tracks/
+    /100 PTS split per track · Tap any player to inspect their 15 tracks/
   );
   assert.match(
     container.innerHTML,
-    /<div class="leader-score-block">\s*<span class="leader-score-label">SCORE<\/span>\s*<span class="leader-score">3\/15<\/span>\s*<\/div>/
+    /<div class="leader-score-block">\s*<span class="leader-score-label">SCORE<\/span>\s*<span class="leader-score">250 PTS<\/span>\s*<\/div>/
   );
   assert.match(
     container.innerHTML,
-    /<div class="leader-score-block">\s*<span class="leader-score-label">SCORE<\/span>\s*<span class="leader-score">0\/15<\/span>\s*<\/div>/
+    /<div class="leader-score-block">\s*<span class="leader-score-label">SCORE<\/span>\s*<span class="leader-score">125 PTS<\/span>\s*<\/div>/
   );
-  assert.match(container.innerHTML, /7 \/ 15 tracks picked · Tap to inspect/);
-  assert.match(container.innerHTML, /0 \/ 15 tracks picked · Tap to inspect/);
+  assert.match(
+    container.innerHTML,
+    /<div class="leader-score-block">\s*<span class="leader-score-label">SCORE<\/span>\s*<span class="leader-score">0 PTS<\/span>\s*<\/div>/
+  );
+  assert.match(container.innerHTML, /3\/7 heard · Max 650 pts/);
+  assert.match(container.innerHTML, /2\/6 heard · Max 500 pts/);
+  assert.match(container.innerHTML, /4\/15 picked · Max 300 pts/);
   assert.match(container.innerHTML, /class="leader-rank leader-rank--top">\s*#1/);
   assert.match(container.innerHTML, /class="leader-rank ">\s*#2/);
   assert.match(container.innerHTML, /leader-row leader-row--me/);
   assert.match(container.innerHTML, />YOU</);
-  assert.match(container.innerHTML, /style="width:20%"/);
+  assert.match(container.innerHTML, /style="width:100%"/);
+  assert.match(container.innerHTML, /style="width:50%"/);
   assert.match(container.innerHTML, /style="width:0%"/);
 });
 

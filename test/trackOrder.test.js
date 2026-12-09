@@ -83,6 +83,9 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       expectedSlotId: 14,
       expectedSlot: SLOTS[3],
       played: false,
+      pickedByCount: 1,
+      pickedByUsers: ['Marijn'],
+      points: 100,
       spotifyTrackId: '',
       listenUrl: '',
       albumArtUrl: '',
@@ -94,6 +97,9 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       expectedSlotId: null,
       expectedSlot: null,
       played: false,
+      pickedByCount: 2,
+      pickedByUsers: ['Lotte', 'Marijn'],
+      points: 50,
       spotifyTrackId: '',
       listenUrl: '',
       albumArtUrl: '',
@@ -105,6 +111,9 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       expectedSlotId: 1,
       expectedSlot: SLOTS[0],
       played: true,
+      pickedByCount: 1,
+      pickedByUsers: ['Marijn'],
+      points: 100,
       spotifyTrackId: '',
       listenUrl: '',
       albumArtUrl: '',
@@ -116,6 +125,9 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       expectedSlotId: 5,
       expectedSlot: SLOTS[2],
       played: false,
+      pickedByCount: 1,
+      pickedByUsers: ['Marijn'],
+      points: 100,
       spotifyTrackId: '',
       listenUrl: '',
       albumArtUrl: '',
@@ -147,6 +159,10 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       draftOrder[1] < draftOrder[2] &&
       draftOrder[2] < draftOrder[3]
   );
+  assert.match(draftContainer.innerHTML, /100 PTS · SOLO/);
+  assert.match(draftContainer.innerHTML, /50 PTS · 2 PICKS/);
+  assert.match(draftContainer.innerHTML, /Shared with Lotte/);
+  assert.match(draftContainer.innerHTML, /MAX POTENTIAL: 350 PTS · 3 SOLO · 1 SHARED/);
 
   // Live mode (ALL) keeps appearance order even when Opening Track is already played
   store.setState({ trackMode: 'rave', raveFilter: 'all' });
@@ -164,6 +180,9 @@ test('renderMyTracks renders tracks in order of appearance in both Draft and Liv
       liveOrder[1] < liveOrder[2] &&
       liveOrder[2] < liveOrder[3]
   );
+  assert.match(liveContainer.innerHTML, /HEARD IT! \+100/);
+  assert.match(liveContainer.innerHTML, /100 PTS/);
+  assert.match(liveContainer.innerHTML, /1 \/ 4 HEARD · MAX 350 PTS/);
 
   // Live mode (LEFT) keeps appearance order for unplayed tracks
   store.setState({ trackMode: 'rave', raveFilter: 'left' });

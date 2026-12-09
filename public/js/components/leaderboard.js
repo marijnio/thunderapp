@@ -2,6 +2,8 @@ import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import {
   escapeHtml,
+  getOtherPickers,
+  getTrackPoints,
   safeExternalUrl,
   sortTracksByAppearance,
 } from '../utils.js';
@@ -46,6 +48,12 @@ async function openPlayerModal(playerId, fallbackName) {
         ? store.state.timetableSlots
         : store.state.timetable?.slots || [];
     const tracks = sortTracksByAppearance(data.tracks || [], slots);
+    const playedCount =
+      player.playedCount ?? tracks.filter((t) => t.played).length;
+    const potentialScore =
+      player.potentialScore ??
+      tracks.reduce((sum, t) => sum + getTrackPoints(t), 0);
+
     root.innerHTML = `
       <div class="modal-backdrop" id="player-modal-backdrop">
         <div class="modal-panel" role="dialog" aria-modal="true">
@@ -60,7 +68,7 @@ async function openPlayerModal(playerId, fallbackName) {
               <div style="min-width:0;">
                 <h3 class="modal-title">${escapeHtml(player.displayName || player.username)}</h3>
                 <div class="font-mono" style="font-size:13px;color:var(--yellow);">
-                  SCORE ${player.score} / ${player.maxTracks} · ${player.totalTracks} PICKED
+                  SCORE ${player.score} PTS · ${playedCount}/${player.totalTracks} HEARD · MAX ${potentialScore} PTS
                 </div>
               </div>
             </div>
@@ -88,6 +96,14 @@ async function openPlayerModal(playerId, fallbackName) {
                   const setBadge = t.expectedSlot
                     ? `<span class="badge badge-dark">SET: ${escapeHtml(t.expectedSlot.artist)} · ${escapeHtml(t.expectedSlot.startTime)}</span>`
                     : '';
+                  const pts = getTrackPoints(t);
+                  const pickCount = Math.max(1, t.pickedByCount || 1);
+                  const ptsBadge = `<span class="badge ${pickCount <= 1 ? 'badge-solo' : 'badge-shared'}">${pts} ${pts === 1 ? 'PT' : 'PTS'} · ${pickCount <= 1 ? 'SOLO' : `${pickCount} PICKS`}</span>`;
+                  const otherPickers = getOtherPickers(t, player);
+                  const sharedNote =
+                    otherPickers.length > 0
+                      ? `<div class="shared-with-note">Shared with ${escapeHtml(otherPickers.join(', '))}</div>`
+                      : '';
                   return `
                   <div class="track-card ${t.played ? 'track-card--played' : ''}" style="padding:12px;">
                     <div class="track-main">
@@ -95,15 +111,16 @@ async function openPlayerModal(playerId, fallbackName) {
                         ${renderTrackArt(t, { size: 52 })}
                         <div style="min-width:0;flex:1;">
                           <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
-                          <div class="track-title" style="font-size:14px;">${escapeHtml(t.title)}</div>
-                          ${
-                            playBtn || setBadge
-                              ? `<div class="track-meta-row" style="margin-top:6px;">${setBadge}${playBtn}</div>`
-                              : ''
-                          }
+                          <div class="track-title">${escapeHtml(t.title)}</div>
+                          <div class="track-meta-row" style="margin-top:6px;">
+                            ${ptsBadge}
+                            ${setBadge}
+                            ${playBtn}
+                          </div>
+                          ${sharedNote}
                         </div>
                       </div>
-                      ${t.played ? `<span class="played-stamp" style="font-size:14px;">HEARD IT!</span>` : ''}
+                      ${t.played ? `<span class="played-stamp" style="font-size:13px;">HEARD IT! +${pts}</span>` : ''}
                     </div>
                   </div>
                 `;
@@ -139,12 +156,16 @@ async function openPlayerModal(playerId, fallbackName) {
 
 export function renderLeaderboard(container) {
   const { leaderboard, user, maxTracks, isOffline } = store.state;
+  const topScore = leaderboard.reduce(
+    (max, p) => Math.max(max, Number(p.score) || 0),
+    0
+  );
 
   container.innerHTML = `
     <div class="page-title-row">
       <div>
         <h1 class="page-title">LEADERBOARD</h1>
-        <p class="page-subtitle">Tap any player to inspect their ${maxTracks} tracks</p>
+        <p class="page-subtitle">100 PTS split per track · Tap any player to inspect their ${maxTracks} tracks</p>
       </div>
       ${
         isOffline
@@ -165,11 +186,17 @@ export function renderLeaderboard(container) {
         ${leaderboard
           .map((player) => {
             const rowMaxTracks = player.maxTracks || maxTracks || 10;
-            const pct = Math.min(
-              100,
-              Math.round((player.score / rowMaxTracks) * 100)
-            );
+            const pct =
+              topScore > 0
+                ? Math.min(100, Math.round((player.score / topScore) * 100))
+                : 0;
             const isMe = user && player.id === user.id;
+            const playedCount = player.playedCount ?? 0;
+            const potentialScore = player.potentialScore ?? 0;
+            const metaText =
+              playedCount > 0
+                ? `${playedCount}/${player.totalTracks} heard · Max ${potentialScore} pts`
+                : `${player.totalTracks}/${rowMaxTracks} picked · Max ${potentialScore} pts`;
             return `
             <button
               type="button"
@@ -194,13 +221,13 @@ export function renderLeaderboard(container) {
                       ${isMe ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">YOU</span>` : ''}
                     </div>
                     <div class="leader-meta">
-                      ${player.totalTracks} / ${rowMaxTracks} tracks picked · Tap to inspect
+                      ${metaText}
                     </div>
                   </div>
                 </div>
                 <div class="leader-score-block">
                   <span class="leader-score-label">SCORE</span>
-                  <span class="leader-score">${player.score}/${rowMaxTracks}</span>
+                  <span class="leader-score">${player.score} PTS</span>
                 </div>
               </div>
               <div class="leader-bar">

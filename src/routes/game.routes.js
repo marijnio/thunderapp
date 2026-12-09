@@ -10,10 +10,12 @@ import { getMaxTracks, getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
 import {
   buildLeaderboard,
+  buildPickMap,
   listMapMarkers,
   listTimetableSlots,
   listUserTracks,
 } from '../queries.js';
+import { BASE_TRACK_POINTS, calculateTrackPoints } from '../scoring.js';
 import { extractSpotifyTrackId } from '../spotify.js';
 
 function getEventConfig(db, config) {
@@ -22,68 +24,6 @@ function getEventConfig(db, config) {
     eventDate: getSetting(db, 'event_date', config.eventDate),
     eventTimezone: getSetting(db, 'event_timezone', config.eventTimezone),
   };
-}
-
-function getGroupSuggestions(db) {
-  const rows = db
-    .prepare(
-      `SELECT
-         t.track_key AS trackKey,
-         t.artist,
-         t.title,
-         t.listen_url AS listenUrl,
-         t.spotify_track_id AS spotifyTrackId,
-         t.album_art_url AS albumArtUrl,
-         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
-       FROM tracks t
-       JOIN users u ON u.id = t.user_id
-       ORDER BY t.created_at ASC, t.id ASC`
-    )
-    .all();
-
-  const grouped = new Map();
-  for (const row of rows) {
-    let entry = grouped.get(row.trackKey);
-    if (!entry) {
-      entry = {
-        trackKey: row.trackKey,
-        artist: row.artist,
-        title: row.title,
-        listenUrl: row.listenUrl || '',
-        spotifyTrackId:
-          row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl),
-        albumArtUrl: row.albumArtUrl || '',
-        pickedByUsers: [],
-      };
-      grouped.set(row.trackKey, entry);
-    } else {
-      if (!entry.listenUrl && row.listenUrl) {
-        entry.listenUrl = row.listenUrl;
-      }
-      if (!entry.spotifyTrackId) {
-        entry.spotifyTrackId =
-          row.spotifyTrackId || extractSpotifyTrackId(row.listenUrl);
-      }
-      if (!entry.albumArtUrl && row.albumArtUrl) {
-        entry.albumArtUrl = row.albumArtUrl;
-      }
-    }
-    if (!entry.pickedByUsers.includes(row.displayName)) {
-      entry.pickedByUsers.push(row.displayName);
-    }
-  }
-
-  return Array.from(grouped.values())
-    .map((item) => ({
-      ...item,
-      pickedByCount: item.pickedByUsers.length,
-    }))
-    .sort(
-      (a, b) =>
-        b.pickedByCount - a.pickedByCount ||
-        a.artist.localeCompare(b.artist) ||
-        a.title.localeCompare(b.title)
-    );
 }
 
 export function createGameRouter(db, config, { requireAuth }) {
@@ -102,7 +42,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       if (Number.isInteger(sinceId) && sinceId >= 0) {
         newEvents = db
           .prepare(
-            `SELECT id, user_id AS userId, track_id AS trackId, username, artist, title, event_type AS eventType, created_at AS createdAt
+            `SELECT id, user_id AS userId, track_id AS trackId, username, artist, title, event_type AS eventType, points, created_at AS createdAt
              FROM score_events
              WHERE id > ? AND event_type = 'played' AND user_id != ?
              ORDER BY id ASC
@@ -117,11 +57,11 @@ export function createGameRouter(db, config, { requireAuth }) {
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: getMaxTracks(db),
+      baseTrackPoints: BASE_TRACK_POINTS,
       eventConfig: getEventConfig(db, config),
       serverTime: new Date().toISOString(),
       leaderboard: buildLeaderboard(db),
       myTracks: listUserTracks(db, req.user.id),
-      groupSuggestions: getGroupSuggestions(db),
       timetableSlots: listTimetableSlots(db),
       mapMarkers: listMapMarkers(db),
       newEvents,
@@ -148,7 +88,11 @@ export function createGameRouter(db, config, { requireAuth }) {
     }
 
     const tracks = listUserTracks(db, playerId);
-    const score = tracks.filter((t) => t.played).length;
+    const playedTracks = tracks.filter((t) => t.played);
+    const score = playedTracks.reduce((sum, t) => sum + t.points, 0);
+    const playedCount = playedTracks.length;
+    const potentialScore = tracks.reduce((sum, t) => sum + t.points, 0);
+    const maxTracks = getMaxTracks(db);
 
     return res.json({
       player: {
@@ -158,8 +102,11 @@ export function createGameRouter(db, config, { requireAuth }) {
         role: player.role,
         avatarUrl: avatarUrlFromFile(player.avatar_file),
         score,
+        playedCount,
+        potentialScore,
         totalTracks: tracks.length,
-        maxTracks: getMaxTracks(db),
+        maxTracks,
+        maxPossibleScore: maxTracks * BASE_TRACK_POINTS,
       },
       tracks,
     });
@@ -167,6 +114,7 @@ export function createGameRouter(db, config, { requireAuth }) {
 
   router.get('/timetable', (req, res) => {
     const slots = listTimetableSlots(db);
+    const globalPickMap = buildPickMap(db);
 
     const assignedTrackRows = db
       .prepare(
@@ -235,19 +183,26 @@ export function createGameRouter(db, config, { requireAuth }) {
       const slotPicksMap = picksBySlotId.get(slot.id);
       const matchingPicks = slotPicksMap
         ? Array.from(slotPicksMap.values())
-            .map((track) => ({
-              trackKey: track.trackKey,
-              artist: track.artist,
-              title: track.title,
-              listenUrl: track.listenUrl,
-              spotifyTrackId: track.spotifyTrackId,
-              albumArtUrl: track.albumArtUrl,
-              pickedByCount: track.pickedByUsers.length,
-              pickedByUsers: [...track.pickedByUsers].sort((a, b) =>
-                a.localeCompare(b, undefined, { sensitivity: 'base' })
-              ),
-              playedCount: track.playedByUsers.length,
-            }))
+            .map((track) => {
+              const globalPickedByCount = (
+                globalPickMap.get(track.trackKey) ?? track.pickedByUsers
+              ).length;
+              return {
+                trackKey: track.trackKey,
+                artist: track.artist,
+                title: track.title,
+                listenUrl: track.listenUrl,
+                spotifyTrackId: track.spotifyTrackId,
+                albumArtUrl: track.albumArtUrl,
+                pickedByCount: track.pickedByUsers.length,
+                pickedByUsers: [...track.pickedByUsers].sort((a, b) =>
+                  a.localeCompare(b, undefined, { sensitivity: 'base' })
+                ),
+                globalPickedByCount,
+                points: calculateTrackPoints(globalPickedByCount || 1),
+                playedCount: track.playedByUsers.length,
+              };
+            })
             .sort(
               (a, b) =>
                 b.pickedByCount - a.pickedByCount ||

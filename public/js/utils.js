@@ -187,3 +187,44 @@ export function sortTracksByAppearance(tracks, slots = []) {
     );
   });
 }
+
+export const BASE_TRACK_POINTS = 100;
+
+export function getTrackPoints(track) {
+  const explicit = Number(track?.points);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return Math.round(explicit);
+  }
+  const count = Math.max(1, Math.floor(Number(track?.pickedByCount) || 1));
+  return Math.max(1, Math.round(BASE_TRACK_POINTS / count));
+}
+
+export function formatPts(points, { signed = false } = {}) {
+  const val = Math.round(Number(points) || 0);
+  const unit = Math.abs(val) === 1 ? 'PT' : 'PTS';
+  const prefix = signed && val > 0 ? '+' : '';
+  return `${prefix}${val} ${unit}`;
+}
+
+export function getOtherPickers(track, currentUser) {
+  const pickers = Array.isArray(track?.pickedByUsers)
+    ? track.pickedByUsers
+    : [];
+  if (!currentUser || pickers.length === 0) return [...pickers];
+  const myNames = [currentUser.displayName, currentUser.username]
+    .map((s) => String(s ?? '').trim().toLowerCase())
+    .filter(Boolean);
+  if (myNames.length === 0) return [...pickers];
+  let removed = false;
+  const result = [];
+  for (const name of pickers) {
+    const normalized = String(name ?? '').trim().toLowerCase();
+    if (!removed && myNames.includes(normalized)) {
+      removed = true;
+      continue;
+    }
+    result.push(name);
+  }
+  return result;
+}
+

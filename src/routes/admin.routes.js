@@ -8,7 +8,8 @@ import {
   MIN_MAX_TRACKS,
   setSetting,
 } from '../db.js';
-import { enrichTracks } from '../queries.js';
+import { buildLeaderboard, buildPickMap, enrichTracks } from '../queries.js';
+import { calculateTrackPoints } from '../scoring.js';
 
 function isValidTimeZone(tz) {
   try {
@@ -54,8 +55,13 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       )
       .all();
 
+    const scoreByUserId = new Map(
+      buildLeaderboard(db).map((row) => [row.id, row.score])
+    );
+
     const users = rows.map(({ avatarFile, ...rest }) => ({
       ...rest,
+      score: scoreByUserId.get(rest.id) ?? 0,
       avatarUrl: avatarUrlFromFile(avatarFile),
     }));
 
@@ -341,6 +347,9 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
 
       if (existing.played !== targetPlayed) {
         const nextPlayedAt = targetPlayed === 1 ? new Date().toISOString() : null;
+        const trackPoints = calculateTrackPoints(
+          (buildPickMap(db).get(existing.track_key) ?? []).length || 1
+        );
         db.prepare(
           `UPDATE tracks
            SET played = ?, played_at = ?, played_event_id = NULL, updated_at = datetime('now')
@@ -348,15 +357,16 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
         ).run(targetPlayed, nextPlayedAt, trackId);
 
         db.prepare(
-          `INSERT INTO score_events (user_id, track_id, username, artist, title, event_type)
-           VALUES (?, ?, ?, ?, ?, ?)`
+          `INSERT INTO score_events (user_id, track_id, username, artist, title, event_type, points)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(
           existing.user_id,
           trackId,
           existing.displayName || existing.username,
           existing.artist,
           existing.title,
-          targetPlayed === 1 ? 'played' : 'unplayed'
+          targetPlayed === 1 ? 'played' : 'unplayed',
+          trackPoints
         );
       }
 

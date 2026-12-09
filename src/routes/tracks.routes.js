@@ -5,7 +5,8 @@ import {
   normalizeTrackKey,
   validateListenUrl,
 } from '../normalize.js';
-import { enrichTracks, listUserTracks } from '../queries.js';
+import { buildPickMap, enrichTracks, listUserTracks } from '../queries.js';
+import { calculateTrackPoints } from '../scoring.js';
 import {
   extractSpotifyTrackId,
   resolveSpotifyTrack,
@@ -77,9 +78,53 @@ export function createTracksRouter(
 
   router.post('/spotify/resolve', async (req, res) => {
     const rawUrl = req.body?.spotifyUrl ?? req.body?.url ?? '';
+    const rawExcludeId = Number(req.body?.excludeTrackId);
+    const excludeTrackId =
+      Number.isInteger(rawExcludeId) && rawExcludeId > 0 ? rawExcludeId : null;
+
     try {
       const track = await spotifyResolver(rawUrl);
-      return res.json({ track });
+      const trackKey = normalizeTrackKey(track.artist, track.title);
+      const spotifyTrackId = String(track.spotifyTrackId ?? '').trim();
+
+      const matchingRows = db
+        .prepare(
+          `SELECT t.id, t.user_id AS userId,
+                  COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
+           FROM tracks t
+           JOIN users u ON u.id = t.user_id
+           WHERE t.track_key = ? OR (? != '' AND t.spotify_track_id = ?)`
+        )
+        .all(trackKey, spotifyTrackId, spotifyTrackId);
+
+      let alreadyPickedByMe = false;
+      const otherPickersSet = new Set();
+      for (const row of matchingRows) {
+        if (row.userId === req.user.id) {
+          if (!excludeTrackId || row.id !== excludeTrackId) {
+            alreadyPickedByMe = true;
+          }
+        } else if (row.displayName) {
+          otherPickersSet.add(row.displayName);
+        }
+      }
+
+      const otherPickers = Array.from(otherPickersSet).sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: 'base' })
+      );
+      const otherPickerCount = otherPickers.length;
+      const pointsIfPicked = calculateTrackPoints(otherPickerCount + 1);
+
+      return res.json({
+        track: {
+          ...track,
+          trackKey,
+          alreadyPickedByMe,
+          otherPickers,
+          otherPickerCount,
+          pointsIfPicked,
+        },
+      });
     } catch (err) {
       const status = err instanceof SpotifyError ? err.statusCode : 502;
       return res.status(status).json({ error: err.message });
@@ -406,6 +451,10 @@ export function createTracksRouter(
         }
       }
 
+      const trackPoints = calculateTrackPoints(
+        (buildPickMap(db).get(track.track_key) ?? []).length || 1
+      );
+
       db.prepare(
         `UPDATE tracks
          SET played = 1, played_at = ?, played_event_id = ?, updated_at = datetime('now')
@@ -413,14 +462,15 @@ export function createTracksRouter(
       ).run(playedAt, safeEventId, trackId, req.user.id);
 
       db.prepare(
-        `INSERT INTO score_events (user_id, track_id, username, artist, title, event_type)
-         VALUES (?, ?, ?, ?, ?, 'played')`
+        `INSERT INTO score_events (user_id, track_id, username, artist, title, event_type, points)
+         VALUES (?, ?, ?, ?, ?, 'played', ?)`
       ).run(
         req.user.id,
         trackId,
         req.user.displayName || req.user.username,
         track.artist,
-        track.title
+        track.title,
+        trackPoints
       );
 
       const updated = db

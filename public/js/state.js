@@ -16,7 +16,6 @@ const initialState = {
   serverTimeOffsetMs: 0,
   myTracks: [],
   leaderboard: [],
-  groupSuggestions: [],
   timetableSlots: [],
   memes: [],
   mapMarkers: [],
