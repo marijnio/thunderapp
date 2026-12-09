@@ -1425,10 +1425,12 @@ a {
 }
 
 .map-marker-inner {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  padding-bottom: 5px;
+  transform-origin: center bottom;
 }
 
 .map-marker-inner--pop {
@@ -1497,7 +1499,11 @@ a {
 }
 
 .map-marker-label {
-  margin-top: 5px;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 2px;
   padding: 1px 6px;
   background: rgba(0, 0, 0, 0.88);
   border: 1px solid #3a3a42;
