@@ -45,12 +45,35 @@ export function computePublicAssetVersion(publicDir) {
   }
 }
 
+const NO_STORE_CACHE_CONTROL = 'no-store, no-cache, must-revalidate, max-age=0';
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+export function renderIndexHtml(publicDir, appVersion) {
+  const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  const versionStr = String(appVersion || 'dev');
+  const safeAttrVersion = versionStr.replace(/"/g, '&quot;');
+  const encodedVersion = encodeURIComponent(versionStr);
+
+  return html
+    .replace(
+      '</head>',
+      () => `  <meta name="app-version" content="${safeAttrVersion}" />\n</head>`
+    )
+    .replace(
+      'href="/css/styles.css"',
+      () => `href="/v/${encodedVersion}/css/styles.css"`
+    )
+    .replace('src="/js/app.js"', () => `src="/v/${encodedVersion}/js/app.js"`);
+}
+
 export function createApp(configOverrides = {}) {
   const config = loadConfig(configOverrides);
   const db = initDb(config.dbPath);
   seedDatabase(db, config);
   const appVersion =
     configOverrides.appVersion ?? computePublicAssetVersion(config.publicDir);
+  const isProduction =
+    (configOverrides.nodeEnv ?? process.env.NODE_ENV) === 'production';
 
   const app = express();
   app.set('trust proxy', 1);
@@ -81,6 +104,12 @@ export function createApp(configOverrides = {}) {
     } catch (err) {
       return res.status(500).json({ status: 'error', error: err.message });
     }
+  });
+
+  app.post('/api/cache/clear', (req, res) => {
+    res.setHeader('Cache-Control', NO_STORE_CACHE_CONTROL);
+    res.setHeader('Clear-Site-Data', '"cache"');
+    return res.json({ ok: true, appVersion });
   });
 
   app.use('/api/auth', createAuthRouter(db, config, authMiddleware));
@@ -118,16 +147,54 @@ export function createApp(configOverrides = {}) {
     return next(err);
   });
 
+  const versionedStatic = express.static(config.publicDir, {
+    index: false,
+    cacheControl: false,
+  });
+
+  app.use('/v/:version', (req, res, next) => {
+    const isCurrentVersion = req.params.version === appVersion;
+    res.setHeader(
+      'Cache-Control',
+      isCurrentVersion && isProduction
+        ? IMMUTABLE_CACHE_CONTROL
+        : NO_STORE_CACHE_CONTROL
+    );
+    return versionedStatic(req, res, (err) => {
+      if (err) return next(err);
+      return res.status(404).type('text/plain').send('Not found');
+    });
+  });
+
+  const cachedIndexHtml = renderIndexHtml(config.publicDir, appVersion);
+  function sendIndexHtml(req, res) {
+    const html = isProduction
+      ? cachedIndexHtml
+      : renderIndexHtml(config.publicDir, appVersion);
+    res.setHeader('Cache-Control', NO_STORE_CACHE_CONTROL);
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('X-App-Version', appVersion);
+    res.type('html');
+    return res.send(html);
+  }
+
+  app.get(['/', '/index.html'], sendIndexHtml);
+
   app.use(
     express.static(config.publicDir, {
-      index: 'index.html',
-      maxAge: '5m',
+      index: false,
+      cacheControl: false,
       setHeaders(res, filePath) {
         if (
           filePath.endsWith('.html') ||
           filePath.endsWith('.js') ||
-          filePath.endsWith('.css')
+          filePath.endsWith('.css') ||
+          filePath.endsWith('.json')
         ) {
+          res.setHeader('Cache-Control', NO_STORE_CACHE_CONTROL);
+          res.setHeader('Pragma', 'no-cache');
+        } else {
           res.setHeader('Cache-Control', 'no-cache');
         }
       },
@@ -138,8 +205,7 @@ export function createApp(configOverrides = {}) {
     if (req.path.startsWith('/api/') || req.path === '/api') {
       return res.status(404).json({ error: 'Not found' });
     }
-    res.setHeader('Cache-Control', 'no-cache');
-    return res.sendFile(path.join(config.publicDir, 'index.html'));
+    return sendIndexHtml(req, res);
   });
 
   return {

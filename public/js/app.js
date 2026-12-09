@@ -2,18 +2,29 @@ import {
   apiFetch,
   clearQueue,
   flushQueue,
+  getInitialAppVersion,
   getQueuedTrackIds,
   hasNewAppVersion,
   onQueueFlushed,
   onUnauthorized,
   startQueueWorker,
 } from './api.js';
+import {
+  clearCacheAndReload,
+  consumePostRefreshNotice,
+  stripRefreshParamFromLocation,
+} from './cacheRefresh.js';
 import { renderAdmin } from './components/admin.js';
 import { openAvatarModal, renderAvatar } from './components/avatar.js';
 import { renderLeaderboard } from './components/leaderboard.js';
 import { renderLogin } from './components/login.js';
 import { renderMyTracks } from './components/myTracks.js';
-import { dismissUndoToast, enqueueScoreBanners } from './components/notifications.js';
+import {
+  dismissStatusToast,
+  dismissUndoToast,
+  enqueueScoreBanners,
+  showStatusToast,
+} from './components/notifications.js';
 import {
   renderFloorplan,
   stopFloorplan,
@@ -33,6 +44,8 @@ const ACTIVE_TAB_KEY = 'thunderapp_active_tab';
 let pollTimer = null;
 let ptrController = null;
 let activeRefreshPromise = null;
+let activeCacheRefreshPromise = null;
+let cacheRefreshFallbackTimer = null;
 let lastRenderedSignature = '';
 let lastRenderedTab = '';
 let lastRenderedAvatarUrl = '';
@@ -91,7 +104,7 @@ const ICONS = {
   timetable: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><rect x="3" y="4" width="18" height="18"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 18h8"/></svg>`,
   floorplan: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
   admin: `<svg width="22" height="22" viewBox="-0.5 -0.5 25 25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
-  refresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+  cacheRefresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></svg>`,
   logout: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
 };
 
@@ -179,14 +192,94 @@ async function pollState() {
   }
 }
 
+function syncHeaderRefreshButton(root = document) {
+  const refreshBtn = root.querySelector('#header-cache-refresh-btn');
+  if (!refreshBtn) return;
+  const updateAvailable = hasNewAppVersion();
+  refreshBtn.classList.toggle('has-update', updateAvailable);
+  const label = updateAvailable
+    ? 'Update available — clear cache and reload'
+    : 'Clear cache and reload';
+  refreshBtn.setAttribute('aria-label', label);
+  refreshBtn.setAttribute('title', label);
+}
+
+async function performCacheRefresh({
+  reason = 'manual',
+  showProgressToast = false,
+} = {}) {
+  if (activeCacheRefreshPromise) return activeCacheRefreshPromise;
+
+  const refreshBtn = document.getElementById('header-cache-refresh-btn');
+  if (cacheRefreshFallbackTimer) {
+    clearTimeout(cacheRefreshFallbackTimer);
+    cacheRefreshFallbackTimer = null;
+  }
+
+  refreshBtn?.classList.add('spinning');
+  if (refreshBtn) refreshBtn.disabled = true;
+
+  if (showProgressToast) {
+    showStatusToast('CLEARING CACHE & RELOADING...', {
+      variant: 'info',
+      durationMs: 0,
+    });
+  }
+
+  const runPromise = (async () => {
+    let result;
+    try {
+      result = await clearCacheAndReload({
+        flushQueue,
+        clearSnapshot: () => store.clearSnapshot(),
+        saveActiveTab,
+        activeTab: store.state.activeTab,
+        previousVersion: getInitialAppVersion(),
+        reason,
+      });
+    } catch {
+      result = { ok: false, reloading: false, error: 'server_error' };
+    }
+
+    if (result?.reloading) {
+      cacheRefreshFallbackTimer = setTimeout(() => {
+        cacheRefreshFallbackTimer = null;
+        const btn = document.getElementById('header-cache-refresh-btn');
+        btn?.classList.remove('spinning');
+        if (btn) btn.disabled = false;
+        activeCacheRefreshPromise = null;
+        if (showProgressToast) {
+          dismissStatusToast();
+        }
+      }, 8000);
+      return result;
+    }
+
+    const btn = document.getElementById('header-cache-refresh-btn');
+    btn?.classList.remove('spinning');
+    if (btn) btn.disabled = false;
+    activeCacheRefreshPromise = null;
+
+    if (showProgressToast) {
+      showStatusToast(
+        result?.error === 'offline'
+          ? "OFFLINE — CAN'T CLEAR CACHE"
+          : 'REFRESH FAILED — TRY AGAIN',
+        { variant: 'error', durationMs: 3200 }
+      );
+    }
+
+    return result;
+  })();
+
+  activeCacheRefreshPromise = runPromise;
+  return runPromise;
+}
+
 async function refreshAppData({ allowReload = true } = {}) {
   if (activeRefreshPromise) return activeRefreshPromise;
 
   activeRefreshPromise = (async () => {
-    const syncBtn = document.getElementById('header-sync-btn');
-    let reloading = false;
-    syncBtn?.classList.add('spinning');
-
     try {
       await flushQueue();
       const [stateOk] = await Promise.all([pollState(), fetchMemes()]);
@@ -197,10 +290,13 @@ async function refreshAppData({ allowReload = true } = {}) {
         hasNewAppVersion() &&
         !document.querySelector('.undo-toast')
       ) {
-        reloading = true;
-        saveActiveTab(store.state.activeTab);
-        setTimeout(() => window.location.reload(), 120);
-        return { ok: true, reloading: true };
+        const reloadResult = await performCacheRefresh({
+          reason: 'update',
+          showProgressToast: false,
+        });
+        if (reloadResult?.reloading) {
+          return { ok: true, reloading: true };
+        }
       }
 
       if (stateOk) {
@@ -216,9 +312,6 @@ async function refreshAppData({ allowReload = true } = {}) {
 
       return { ok: Boolean(stateOk), reloading: false };
     } finally {
-      if (!reloading) {
-        syncBtn?.classList.remove('spinning');
-      }
       activeRefreshPromise = null;
     }
   })();
@@ -305,8 +398,8 @@ function renderShell(state) {
               <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
             </div>
             <div class="header-right">
-              <button id="header-sync-btn" type="button" class="icon-circle-btn" aria-label="Sync now" title="Sync now">
-                ${ICONS.refresh}
+              <button id="header-cache-refresh-btn" type="button" class="icon-circle-btn icon-circle-btn--refresh ${hasNewAppVersion() ? 'has-update' : ''}" aria-label="${hasNewAppVersion() ? 'Update available — clear cache and reload' : 'Clear cache and reload'}" title="${hasNewAppVersion() ? 'Update available — clear cache and reload' : 'Clear cache and reload'}">
+                ${ICONS.cacheRefresh}
               </button>
               <button id="header-logout-btn" type="button" class="icon-circle-btn" aria-label="Log out" title="Log out">
                 ${ICONS.logout}
@@ -371,9 +464,11 @@ function renderShell(state) {
       });
     });
 
-    app.querySelector('#header-sync-btn')?.addEventListener('click', () => {
-      refreshAppData({ allowReload: true });
-    });
+    app
+      .querySelector('#header-cache-refresh-btn')
+      ?.addEventListener('click', () => {
+        performCacheRefresh({ reason: 'manual', showProgressToast: true });
+      });
 
     app.querySelector('#header-logout-btn')?.addEventListener('click', async () => {
       stopPolling();
@@ -382,6 +477,7 @@ function renderShell(state) {
       stopFloorplan();
       closeSpotifyPlayer();
       dismissUndoToast();
+      dismissStatusToast();
       clearQueue();
       clearSavedTab();
       try {
@@ -424,6 +520,8 @@ function renderShell(state) {
       nameWrap.textContent = nextDisplayName;
     }
   }
+
+  syncHeaderRefreshButton(app);
 
   if (state.activeTab !== lastRenderedTab) {
     lastRenderedTab = state.activeTab;
@@ -485,6 +583,20 @@ async function bootstrapSession(user) {
 }
 
 async function init() {
+  stripRefreshParamFromLocation();
+
+  const postRefresh = consumePostRefreshNotice({
+    currentVersion: getInitialAppVersion(),
+  });
+  if (postRefresh) {
+    showStatusToast(
+      postRefresh.updated
+        ? 'APP UPDATED TO LATEST VERSION'
+        : 'CACHE CLEARED — UP TO DATE',
+      { variant: 'success', durationMs: 2800 }
+    );
+  }
+
   startQueueWorker();
 
   onUnauthorized(() => {
@@ -494,6 +606,7 @@ async function init() {
     stopFloorplan();
     closeSpotifyPlayer();
     dismissUndoToast();
+    dismissStatusToast();
     clearSavedTab();
     store.reset();
   });

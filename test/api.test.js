@@ -1618,3 +1618,90 @@ test('track lists sort by linked artist order of appearance across mine, state, 
     await srv.stop();
   }
 });
+
+test('versioned HTML, immutable /v/:version assets, strict no-store unversioned assets, and POST /api/cache/clear', async () => {
+  const srv = await bootServer({
+    appVersion: 'build-99a',
+    nodeEnv: 'production',
+  });
+  try {
+    const client = createHttpClient(srv.baseUrl);
+    const expectedNoStore = 'no-store, no-cache, must-revalidate, max-age=0';
+
+    for (const htmlPath of ['/', '/index.html', '/some-spa-route']) {
+      const page = await client.get(htmlPath);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('cache-control'), expectedNoStore);
+      assert.equal(page.headers.get('pragma'), 'no-cache');
+      assert.equal(page.headers.get('expires'), '0');
+      assert.equal(page.headers.get('x-app-version'), 'build-99a');
+      assert.match(page.text, /<meta name="app-version" content="build-99a" \/>/);
+      assert.match(page.text, /href="\/v\/build-99a\/css\/styles\.css"/);
+      assert.match(page.text, /src="\/v\/build-99a\/js\/app\.js"/);
+      assert.match(page.text, /<div id="status-toast-root"/);
+    }
+
+    // Current versioned assets in production are immutable
+    const versionedJs = await client.get('/v/build-99a/js/app.js');
+    assert.equal(versionedJs.status, 200);
+    assert.equal(
+      versionedJs.headers.get('cache-control'),
+      'public, max-age=31536000, immutable'
+    );
+    assert.match(versionedJs.text, /clearCacheAndReload/);
+
+    const versionedCss = await client.get('/v/build-99a/css/styles.css');
+    assert.equal(versionedCss.status, 200);
+    assert.equal(
+      versionedCss.headers.get('cache-control'),
+      'public, max-age=31536000, immutable'
+    );
+
+    // Mismatched /v/old-build/* does not get immutable cache headers
+    const staleVersionJs = await client.get('/v/old-build/js/app.js');
+    assert.equal(staleVersionJs.status, 200);
+    assert.equal(staleVersionJs.headers.get('cache-control'), expectedNoStore);
+
+    // Missing file under /v/:version returns 404 plain text, not SPA HTML
+    const missingVersioned = await client.get('/v/build-99a/js/does-not-exist.js');
+    assert.equal(missingVersioned.status, 404);
+    assert.equal(missingVersioned.text, 'Not found');
+
+    // Unversioned JS/CSS/manifest stay strictly no-store
+    for (const assetPath of ['/js/app.js', '/css/styles.css', '/manifest.json']) {
+      const asset = await client.get(assetPath);
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get('cache-control'), expectedNoStore);
+      assert.equal(asset.headers.get('pragma'), 'no-cache');
+    }
+
+    // POST /api/cache/clear works unauthenticated
+    const unauthClear = await client.post('/api/cache/clear');
+    assert.equal(unauthClear.status, 200);
+    assert.deepEqual(unauthClear.json, { ok: true, appVersion: 'build-99a' });
+    assert.equal(unauthClear.headers.get('clear-site-data'), '"cache"');
+    assert.equal(unauthClear.headers.get('cache-control'), expectedNoStore);
+    assert.equal(unauthClear.headers.get('x-app-version'), 'build-99a');
+
+    // Authenticated user session survives POST /api/cache/clear
+    const login = await client.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+    assert.equal(login.status, 200);
+
+    const authClear = await client.post('/api/cache/clear');
+    assert.equal(authClear.status, 200);
+    assert.deepEqual(authClear.json, { ok: true, appVersion: 'build-99a' });
+    assert.equal(authClear.headers.get('clear-site-data'), '"cache"');
+    assert.equal(authClear.headers.get('cache-control'), expectedNoStore);
+    assert.equal(authClear.headers.get('x-app-version'), 'build-99a');
+
+    const me = await client.get('/api/auth/me');
+    assert.equal(me.status, 200);
+    assert.equal(me.json.user.username, 'BossAdmin');
+  } finally {
+    await srv.stop();
+  }
+});
+

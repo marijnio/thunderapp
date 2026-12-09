@@ -107,3 +107,40 @@ export function enqueueScoreBanners(events) {
   }
   showNextBanner();
 }
+
+let statusToastTimer = null;
+
+export function dismissStatusToast() {
+  if (statusToastTimer) {
+    clearTimeout(statusToastTimer);
+    statusToastTimer = null;
+  }
+  const root = document.getElementById('status-toast-root');
+  if (root) root.innerHTML = '';
+}
+
+export function showStatusToast(
+  message,
+  { variant = 'info', durationMs = 2800 } = {}
+) {
+  dismissStatusToast();
+  const root = document.getElementById('status-toast-root');
+  if (!root) return;
+
+  const safeVariant = ['info', 'success', 'error'].includes(variant)
+    ? variant
+    : 'info';
+
+  root.innerHTML = `
+    <div class="status-toast-wrap">
+      <div class="status-toast status-toast--${safeVariant}" role="status">
+        ${safeVariant === 'info' ? '<span class="status-toast-spinner" aria-hidden="true"></span>' : ''}
+        <span>${escapeHtml(message)}</span>
+      </div>
+    </div>
+  `;
+
+  if (durationMs > 0) {
+    statusToastTimer = setTimeout(dismissStatusToast, durationMs);
+  }
+}

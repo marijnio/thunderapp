@@ -6,8 +6,42 @@ let unauthorizedHandler = null;
 let flushSuccessHandler = null;
 let isFlushing = false;
 let flushTimer = null;
-let initialAppVersion = null;
-let latestAppVersion = null;
+
+export function readDocumentAppVersion(
+  doc = typeof document !== 'undefined' ? document : null
+) {
+  const raw = doc
+    ?.querySelector?.('meta[name="app-version"]')
+    ?.getAttribute?.('content');
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed || null;
+}
+
+let initialAppVersion = readDocumentAppVersion();
+let latestAppVersion = initialAppVersion;
+
+export function getInitialAppVersion() {
+  return initialAppVersion;
+}
+
+export function getLatestAppVersion() {
+  return latestAppVersion;
+}
+
+export function recordServerAppVersion(serverVersion) {
+  if (!serverVersion) return;
+  if (!initialAppVersion) {
+    initialAppVersion = serverVersion;
+  }
+  latestAppVersion = serverVersion;
+}
+
+export function resetAppVersionTracking(
+  initialVersion = readDocumentAppVersion()
+) {
+  initialAppVersion = initialVersion || null;
+  latestAppVersion = initialAppVersion;
+}
 
 export function hasNewAppVersion() {
   return Boolean(
@@ -58,13 +92,7 @@ export async function apiFetch(url, options = {}) {
     throw networkErr;
   }
 
-  const serverVersion = response.headers?.get?.('x-app-version');
-  if (serverVersion) {
-    if (!initialAppVersion) {
-      initialAppVersion = serverVersion;
-    }
-    latestAppVersion = serverVersion;
-  }
+  recordServerAppVersion(response.headers?.get?.('x-app-version'));
 
   store.setState({ isOffline: false });
 
