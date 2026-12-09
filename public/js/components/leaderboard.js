@@ -129,7 +129,7 @@ async function openPlayerModal(playerId, fallbackName) {
 }
 
 export function renderLeaderboard(container) {
-  const { leaderboard, user, maxTracks } = store.state;
+  const { leaderboard, user, maxTracks, isOffline } = store.state;
 
   container.innerHTML = `
     <div class="page-title-row">
@@ -137,7 +137,11 @@ export function renderLeaderboard(container) {
         <h1 class="page-title">LEADERBOARD</h1>
         <p class="page-subtitle">Tap any player to inspect their ${maxTracks} tracks</p>
       </div>
-      <span class="badge badge-yellow-outline">POLLING 12S</span>
+      ${
+        isOffline
+          ? `<span class="badge badge-danger leaderboard-status-badge">OFFLINE</span>`
+          : ''
+      }
     </div>
 
     ${
@@ -151,9 +155,10 @@ export function renderLeaderboard(container) {
       <div class="leaderboard-list">
         ${leaderboard
           .map((player) => {
+            const rowMaxTracks = player.maxTracks || maxTracks || 10;
             const pct = Math.min(
               100,
-              Math.round((player.score / (player.maxTracks || maxTracks || 10)) * 100)
+              Math.round((player.score / rowMaxTracks) * 100)
             );
             const isMe = user && player.id === user.id;
             return `
@@ -174,17 +179,20 @@ export function renderLeaderboard(container) {
                     size: 36,
                     isMe,
                   })}
-                  <div style="min-width:0;">
+                  <div class="leader-info">
                     <div class="leader-name">
                       ${escapeHtml(player.displayName || player.username)}
                       ${isMe ? `<span class="badge badge-yellow" style="vertical-align:middle;margin-left:6px;">YOU</span>` : ''}
                     </div>
-                    <div style="font-size:12px;color:var(--muted);">
-                      ${player.totalTracks} / ${player.maxTracks} tracks picked · Tap to inspect
+                    <div class="leader-meta">
+                      ${player.totalTracks} / ${rowMaxTracks} tracks picked · Tap to inspect
                     </div>
                   </div>
                 </div>
-                <div class="leader-score">${player.score}/${player.maxTracks}</div>
+                <div class="leader-score-block">
+                  <span class="leader-score-label">SCORE</span>
+                  <span class="leader-score">${player.score}/${rowMaxTracks}</span>
+                </div>
               </div>
               <div class="leader-bar">
                 <div class="leader-bar-fill" style="width:${pct}%"></div>
