@@ -149,13 +149,15 @@ function renderShell(state) {
 
   if (!state.user) {
     setAppShellMode(false);
-    lastRenderedSignature = 'login';
     lastRenderedTab = '';
-    renderLogin(app, {
-      onLoginSuccess: async (user) => {
-        await bootstrapSession(user);
-      },
-    });
+    if (lastRenderedSignature !== 'login' || !app.querySelector('#login-form')) {
+      lastRenderedSignature = 'login';
+      renderLogin(app, {
+        onLoginSuccess: async (user) => {
+          await bootstrapSession(user);
+        },
+      });
+    }
     return;
   }
 

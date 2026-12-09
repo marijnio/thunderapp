@@ -132,10 +132,18 @@ export function openAvatarModal({ onUpdated } = {}) {
   const root = document.getElementById('inspect-modal-root');
   if (!root || !store.state.user) return;
 
-  const renderModal = (statusMsg = '', errorMsg = '', isBusy = false) => {
+  let passwordFormOpen = false;
+
+  const renderModal = ({
+    statusMsg = '',
+    errorMsg = '',
+    busyAction = '',
+    pwErrorMsg = '',
+  } = {}) => {
     const user = store.state.user;
     if (!user) return;
     const displayName = user.displayName || user.username;
+    const isBusy = Boolean(busyAction);
 
     root.innerHTML = `
       <div class="modal-backdrop" id="avatar-modal-backdrop">
@@ -192,7 +200,7 @@ export function openAvatarModal({ onUpdated } = {}) {
                   class="btn btn-yellow btn-sm"
                   ${isBusy ? 'disabled' : ''}
                 >
-                  SAVE
+                  ${busyAction === 'name' ? 'SAVING...' : 'SAVE'}
                 </button>
               </div>
               <p class="field-hint">
@@ -214,7 +222,7 @@ export function openAvatarModal({ onUpdated } = {}) {
                 class="btn btn-yellow btn-block"
                 ${isBusy ? 'disabled' : ''}
               >
-                ${isBusy ? 'UPLOADING...' : 'UPLOAD PHOTO'}
+                ${busyAction === 'avatar' ? 'UPLOADING...' : 'UPLOAD PHOTO'}
               </button>
               ${
                 user.avatarUrl
@@ -235,6 +243,84 @@ export function openAvatarModal({ onUpdated } = {}) {
             <p class="field-hint" style="text-align:center;margin:0;">
               Shown on the floorplan map &amp; leaderboard. Images are cropped to a square.
             </p>
+
+            <div class="profile-password-section">
+              ${
+                passwordFormOpen
+                  ? `
+                <form id="profile-password-form" class="profile-password-form" novalidate>
+                  <div class="profile-password-header">
+                    <span class="field-label" style="margin:0;">Change Password</span>
+                    <button
+                      id="profile-pw-cancel-btn"
+                      type="button"
+                      class="btn btn-dark btn-sm"
+                      ${isBusy ? 'disabled' : ''}
+                    >
+                      CANCEL
+                    </button>
+                  </div>
+                  <div id="profile-pw-error" class="form-error" ${pwErrorMsg ? '' : 'hidden'}>${escapeHtml(pwErrorMsg)}</div>
+                  <div class="field-group">
+                    <label class="field-label" for="profile-current-password">Current Password</label>
+                    <input
+                      id="profile-current-password"
+                      type="password"
+                      class="field-input"
+                      autocomplete="current-password"
+                      required
+                      placeholder="Enter current password"
+                      ${isBusy ? 'disabled' : ''}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="profile-new-password">New Password (min 4 chars)</label>
+                    <input
+                      id="profile-new-password"
+                      type="password"
+                      class="field-input"
+                      autocomplete="new-password"
+                      minlength="4"
+                      required
+                      placeholder="Enter new password"
+                      ${isBusy ? 'disabled' : ''}
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="profile-confirm-password">Confirm New Password</label>
+                    <input
+                      id="profile-confirm-password"
+                      type="password"
+                      class="field-input"
+                      autocomplete="new-password"
+                      minlength="4"
+                      required
+                      placeholder="Re-enter new password"
+                      ${isBusy ? 'disabled' : ''}
+                    />
+                  </div>
+                  <button
+                    id="profile-pw-submit-btn"
+                    type="submit"
+                    class="btn btn-yellow btn-block"
+                    ${isBusy ? 'disabled' : ''}
+                  >
+                    ${busyAction === 'password' ? 'UPDATING...' : 'UPDATE PASSWORD'}
+                  </button>
+                </form>
+              `
+                  : `
+                <button
+                  id="profile-change-pw-toggle"
+                  type="button"
+                  class="btn btn-dark btn-block"
+                  ${isBusy ? 'disabled' : ''}
+                >
+                  CHANGE PASSWORD
+                </button>
+              `
+              }
+            </div>
           </div>
         </div>
       </div>
@@ -254,7 +340,7 @@ export function openAvatarModal({ onUpdated } = {}) {
     nameForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const nextName = String(nameInput?.value ?? '').trim();
-      renderModal('', '', true);
+      renderModal({ busyAction: 'name' });
       try {
         const res = await apiFetch('/api/profile/display-name', {
           method: 'PUT',
@@ -263,16 +349,16 @@ export function openAvatarModal({ onUpdated } = {}) {
         const savedName = res.displayName || user.username;
         syncUserProfileInStore({ displayName: savedName });
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal(
-            nextName ? 'DISPLAY NAME UPDATED' : 'DISPLAY NAME RESET',
-            '',
-            false
-          );
+          renderModal({
+            statusMsg: nextName ? 'DISPLAY NAME UPDATED' : 'DISPLAY NAME RESET',
+          });
         }
         onUpdated?.();
       } catch (err) {
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal('', err.message || 'Could not update display name.', false);
+          renderModal({
+            errorMsg: err.message || 'Could not update display name.',
+          });
         }
       }
     });
@@ -285,7 +371,7 @@ export function openAvatarModal({ onUpdated } = {}) {
     fileInput?.addEventListener('change', async () => {
       const file = fileInput.files?.[0];
       if (!file) return;
-      renderModal('', '', true);
+      renderModal({ busyAction: 'avatar' });
       try {
         const blob = await prepareAvatarBlob(file);
         const res = await apiFetch('/api/profile/avatar', {
@@ -295,28 +381,102 @@ export function openAvatarModal({ onUpdated } = {}) {
         });
         syncUserProfileInStore({ avatarUrl: res.avatarUrl || '' });
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal('AVATAR UPDATED', '', false);
+          renderModal({ statusMsg: 'AVATAR UPDATED' });
         }
         onUpdated?.();
       } catch (err) {
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal('', err.message || 'Could not upload avatar.', false);
+          renderModal({ errorMsg: err.message || 'Could not upload avatar.' });
         }
       }
     });
 
     root.querySelector('#avatar-remove-btn')?.addEventListener('click', async () => {
-      renderModal('', '', true);
+      renderModal({ busyAction: 'avatar' });
       try {
         await apiFetch('/api/profile/avatar', { method: 'DELETE' });
         syncUserProfileInStore({ avatarUrl: '' });
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal('AVATAR REMOVED', '', false);
+          renderModal({ statusMsg: 'AVATAR REMOVED' });
         }
         onUpdated?.();
       } catch (err) {
         if (root.querySelector('#avatar-modal-backdrop')) {
-          renderModal('', err.message || 'Could not remove avatar.', false);
+          renderModal({ errorMsg: err.message || 'Could not remove avatar.' });
+        }
+      }
+    });
+
+    root.querySelector('#profile-change-pw-toggle')?.addEventListener('click', () => {
+      passwordFormOpen = true;
+      renderModal();
+      root.querySelector('#profile-password-form')?.scrollIntoView({ block: 'end' });
+      root.querySelector('#profile-current-password')?.focus({ preventScroll: true });
+    });
+
+    root.querySelector('#profile-pw-cancel-btn')?.addEventListener('click', () => {
+      passwordFormOpen = false;
+      renderModal();
+    });
+
+    root.querySelector('#profile-password-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pwErrBox = root.querySelector('#profile-pw-error');
+      const currentPassword = String(
+        root.querySelector('#profile-current-password')?.value ?? ''
+      );
+      const newPassword = String(
+        root.querySelector('#profile-new-password')?.value ?? ''
+      );
+      const confirmPassword = String(
+        root.querySelector('#profile-confirm-password')?.value ?? ''
+      );
+
+      const showPwError = (msg) => {
+        if (pwErrBox) {
+          pwErrBox.textContent = msg;
+          pwErrBox.hidden = false;
+        }
+      };
+
+      if (pwErrBox) {
+        pwErrBox.hidden = true;
+        pwErrBox.textContent = '';
+      }
+
+      if (!currentPassword) {
+        showPwError('Enter your current password.');
+        return;
+      }
+      if (newPassword.length < 4) {
+        showPwError('New password must be at least 4 characters.');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showPwError('New passwords do not match.');
+        return;
+      }
+      if (newPassword === currentPassword) {
+        showPwError('New password must be different from current password.');
+        return;
+      }
+
+      renderModal({ busyAction: 'password' });
+      try {
+        await apiFetch('/api/auth/password', {
+          method: 'PUT',
+          body: { currentPassword, newPassword },
+        });
+        passwordFormOpen = false;
+        if (root.querySelector('#avatar-modal-backdrop')) {
+          renderModal({ statusMsg: 'PASSWORD UPDATED' });
+        }
+      } catch (err) {
+        passwordFormOpen = true;
+        if (root.querySelector('#avatar-modal-backdrop')) {
+          renderModal({
+            pwErrorMsg: err.message || 'Could not update password.',
+          });
         }
       }
     });

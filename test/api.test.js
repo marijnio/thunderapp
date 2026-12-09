@@ -1256,3 +1256,168 @@ test('users can update and reset their display name while preserving login usern
     await srv.stop();
   }
 });
+
+test('non-admin users can change their own password and rotate sessions', async () => {
+  const srv = await bootServer();
+  try {
+    const anon = createHttpClient(srv.baseUrl);
+    const unauthRes = await anon.put('/api/auth/password', {
+      currentPassword: 'password123',
+      newPassword: 'newpass456',
+    });
+    assert.equal(unauthRes.status, 401);
+
+    const admin = createHttpClient(srv.baseUrl);
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+
+    const createdUser = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'password123',
+      role: 'player',
+    });
+    assert.equal(createdUser.status, 201);
+    const sanderId = createdUser.json.user.id;
+
+    const p1 = createHttpClient(srv.baseUrl);
+    assert.equal(
+      (
+        await p1.post('/api/auth/login', {
+          username: 'Sander',
+          password: 'password123',
+        })
+      ).status,
+      200
+    );
+
+    const p1Other = createHttpClient(srv.baseUrl);
+    assert.equal(
+      (
+        await p1Other.post('/api/auth/login', {
+          username: 'Sander',
+          password: 'password123',
+        })
+      ).status,
+      200
+    );
+
+    // Validation errors return 400 and do not log p1 out
+    assert.equal(
+      (
+        await p1.put('/api/auth/password', {
+          currentPassword: '',
+          newPassword: 'newpass456',
+        })
+      ).status,
+      400
+    );
+
+    const wrongCurRes = await p1.put('/api/auth/password', {
+      currentPassword: 'wrong-password',
+      newPassword: 'newpass456',
+    });
+    assert.equal(wrongCurRes.status, 400);
+    assert.match(wrongCurRes.json.error, /incorrect/i);
+    assert.equal((await p1.get('/api/auth/me')).status, 200);
+
+    assert.equal(
+      (
+        await p1.put('/api/auth/password', {
+          currentPassword: 'password123',
+          newPassword: 'abc',
+        })
+      ).status,
+      400
+    );
+
+    assert.equal(
+      (
+        await p1.put('/api/auth/password', {
+          currentPassword: 'password123',
+          newPassword: 'password123',
+        })
+      ).status,
+      400
+    );
+
+    assert.equal(
+      (
+        await p1.put('/api/auth/password', {
+          currentPassword: 1234,
+          newPassword: 'newpass456',
+        })
+      ).status,
+      400
+    );
+
+    // Non-admin successfully changes own password
+    const changeRes = await p1.put('/api/auth/password', {
+      currentPassword: 'password123',
+      newPassword: 'newpass456',
+    });
+    assert.equal(changeRes.status, 200);
+    assert.equal(changeRes.json.ok, true);
+
+    // Active session stays logged in via rotated cookie
+    const meAfter = await p1.get('/api/auth/me');
+    assert.equal(meAfter.status, 200);
+    assert.equal(meAfter.json.user.username, 'Sander');
+
+    // Other existing session is revoked
+    const otherAfter = await p1Other.get('/api/auth/me');
+    assert.equal(otherAfter.status, 401);
+
+    // Old password rejected, new password works
+    const oldLogin = createHttpClient(srv.baseUrl);
+    assert.equal(
+      (
+        await oldLogin.post('/api/auth/login', {
+          username: 'Sander',
+          password: 'password123',
+        })
+      ).status,
+      401
+    );
+
+    const newLogin = createHttpClient(srv.baseUrl);
+    assert.equal(
+      (
+        await newLogin.post('/api/auth/login', {
+          username: 'Sander',
+          password: 'newpass456',
+        })
+      ).status,
+      200
+    );
+
+    // Non-admin still forbidden from admin password endpoint
+    const adminEndpointRes = await p1.put(
+      `/api/admin/users/${sanderId}/password`,
+      { password: 'hacked123' }
+    );
+    assert.equal(adminEndpointRes.status, 403);
+
+    // Admin can also change own password via PUT /api/auth/password
+    const adminChangeRes = await admin.put('/api/auth/password', {
+      currentPassword: 'secret-password',
+      newPassword: 'admin-new-secret',
+    });
+    assert.equal(adminChangeRes.status, 200);
+    assert.equal((await admin.get('/api/auth/me')).status, 200);
+
+    const adminRelogin = createHttpClient(srv.baseUrl);
+    assert.equal(
+      (
+        await adminRelogin.post('/api/auth/login', {
+          username: 'BossAdmin',
+          password: 'admin-new-secret',
+        })
+      ).status,
+      200
+    );
+  } finally {
+    await srv.stop();
+  }
+});

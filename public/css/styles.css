@@ -256,6 +256,34 @@ a {
   flex-shrink: 0;
 }
 
+.profile-password-section {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.profile-password-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-password-form .field-group {
+  margin-bottom: 0;
+}
+
+.profile-password-form .form-error {
+  margin-bottom: 0;
+}
+
+.profile-password-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .user-pill-score {
   font-family: var(--font-mono);
   color: var(--yellow);
