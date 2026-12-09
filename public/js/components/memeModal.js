@@ -214,12 +214,21 @@ export function closeMemeModal() {
   if (root) root.innerHTML = '';
 }
 
-export function showMemeModal({ artist, title, points = 100, pickedByCount = 1 }) {
+export function showMemeModal({
+  artist,
+  title,
+  points = 100,
+  pickedByCount = 1,
+  memeUrl: forcedMemeUrl = null,
+}) {
   closeMemeModal();
   const root = document.getElementById('meme-modal-root');
   if (!root) return;
 
-  const memeUrl = pickRandomMeme(store.state.memes);
+  const memeUrl = forcedMemeUrl || pickRandomMeme(store.state.memes);
+  if (forcedMemeUrl) {
+    lastMemeUrl = forcedMemeUrl;
+  }
   const pts = Math.max(1, Math.round(Number(points) || 100));
   const count = Math.max(1, Math.round(Number(pickedByCount) || 1));
   const kickerText = `+${pts} ${pts === 1 ? 'PT' : 'PTS'}${count <= 1 ? ' · SOLO PICK!' : ''}`;

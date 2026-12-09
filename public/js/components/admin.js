@@ -2,10 +2,20 @@ import { apiFetch } from '../api.js';
 import { store } from '../state.js';
 import { escapeHtml, getTrackPoints, sortTracksByAppearance } from '../utils.js';
 import { renderAvatar } from './avatar.js';
+import { showMemeModal } from './memeModal.js';
 import { renderTrackArt } from './spotifyPlayer.js';
 
 let adminFilterUserId = '';
 let adminPlayedOnly = true;
+
+function formatMemeLabel(url) {
+  const raw = String(url || '').split('/').pop() || String(url || '');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 function openResetPasswordModal(user, onDone) {
   const root = document.getElementById('inspect-modal-root');
@@ -131,15 +141,17 @@ export async function renderAdmin(container, { refreshState }) {
 
   let usersData;
   let tracksData;
+  let memesData;
   try {
     const query = new URLSearchParams();
     if (adminFilterUserId) query.set('userId', adminFilterUserId);
     if (adminPlayedOnly) query.set('playedOnly', '1');
     const qs = query.toString() ? `?${query.toString()}` : '';
 
-    [usersData, tracksData] = await Promise.all([
+    [usersData, tracksData, memesData] = await Promise.all([
       apiFetch('/api/admin/users'),
       apiFetch(`/api/admin/tracks${qs}`),
+      apiFetch('/api/memes').catch(() => null),
     ]);
   } catch (err) {
     if (store.state.activeTab !== 'admin') return;
@@ -148,6 +160,11 @@ export async function renderAdmin(container, { refreshState }) {
   }
 
   if (store.state.activeTab !== 'admin') return;
+
+  if (memesData && Array.isArray(memesData.memes)) {
+    store.setState({ memes: memesData.memes });
+    store.saveSnapshot();
+  }
 
   const { users } = usersData;
   const slots =
@@ -160,6 +177,7 @@ export async function renderAdmin(container, { refreshState }) {
     liveMode,
     maxTracks,
     eventConfig,
+    memes = [],
     user: currentUser,
   } = store.state;
 
@@ -230,6 +248,33 @@ export async function renderAdmin(container, { refreshState }) {
           </button>
         </div>
       </form>
+      <div class="settings-band settings-band--wrap">
+        <div>
+          <div class="settings-band-title">TEST MEME MODAL</div>
+          <div class="settings-band-desc">
+            Trigger the "Heard It!" modal on command to verify meme loading (${memes.length} ${memes.length === 1 ? 'meme' : 'memes'} loaded).
+          </div>
+        </div>
+        <div class="settings-band-control" style="flex-wrap:wrap;">
+          <select
+            id="admin-meme-select"
+            class="field-select"
+            style="min-height:40px;padding:6px 10px;font-size:14px;width:auto;max-width:200px;"
+            aria-label="Meme to preview"
+          >
+            <option value="">Random (${memes.length})</option>
+            ${memes
+              .map(
+                (url) =>
+                  `<option value="${escapeHtml(url)}">${escapeHtml(formatMemeLabel(url))}</option>`
+              )
+              .join('')}
+          </select>
+          <button id="admin-test-meme-btn" type="button" class="btn btn-yellow btn-sm">
+            HEARD IT!
+          </button>
+        </div>
+      </div>
     </div>
 
     <h2 class="section-heading">TIMETABLE EVENT CONFIG</h2>
@@ -483,6 +528,19 @@ export async function renderAdmin(container, { refreshState }) {
       btn.disabled = false;
       btn.textContent = 'SAVE';
     }
+  });
+
+  container.querySelector('#admin-test-meme-btn')?.addEventListener('click', () => {
+    const selectedMemeUrl = container.querySelector('#admin-meme-select')?.value || null;
+    showMemeModal({
+      artist: 'THUNDERDOME',
+      title: selectedMemeUrl
+        ? `Meme Test: ${formatMemeLabel(selectedMemeUrl)}`
+        : 'Meme Test (Random)',
+      points: 100,
+      pickedByCount: 1,
+      memeUrl: selectedMemeUrl,
+    });
   });
 
   container.querySelector('#admin-event-form')?.addEventListener('submit', async (e) => {
