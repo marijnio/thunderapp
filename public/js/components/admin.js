@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
-import { escapeHtml } from '../utils.js';
+import { escapeHtml, sortTracksByAppearance } from '../utils.js';
 import { renderAvatar } from './avatar.js';
 import { renderTrackArt } from './spotifyPlayer.js';
 
@@ -150,7 +150,11 @@ export async function renderAdmin(container, { refreshState }) {
   if (store.state.activeTab !== 'admin') return;
 
   const { users } = usersData;
-  const { tracks } = tracksData;
+  const slots =
+    Array.isArray(store.state.timetableSlots) && store.state.timetableSlots.length > 0
+      ? store.state.timetableSlots
+      : store.state.timetable?.slots || [];
+  const tracks = sortTracksByAppearance(tracksData.tracks || [], slots);
   const {
     draftLocked,
     liveMode,
@@ -376,7 +380,14 @@ export async function renderAdmin(container, { refreshState }) {
               <div class="track-row-with-art" style="flex:1;">
                 ${renderTrackArt(t, { size: 44 })}
                 <div style="min-width:0;flex:1;">
-                  <div class="badge badge-dark" style="margin-bottom:6px;">${escapeHtml(t.displayName || t.username)}</div>
+                  <div class="track-meta-row" style="margin-bottom:6px;">
+                    <span class="badge badge-dark">${escapeHtml(t.displayName || t.username)}</span>
+                    ${
+                      t.expectedSlot
+                        ? `<span class="badge badge-dark">SET: ${escapeHtml(t.expectedSlot.artist)} · ${escapeHtml(t.expectedSlot.startTime)}</span>`
+                        : ''
+                    }
+                  </div>
                   <div class="track-artist" style="font-size:19px;">${escapeHtml(t.artist)}</div>
                   <div class="track-title">${escapeHtml(t.title)}</div>
                 </div>

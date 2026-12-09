@@ -134,3 +134,56 @@ export function formatRelativeTime(isoStr, nowMs = Date.now()) {
   const diffDays = Math.floor(diffHr / 24);
   return `${diffDays}d ago`;
 }
+
+export function sortTracksByAppearance(tracks, slots = []) {
+  if (!Array.isArray(tracks) || tracks.length <= 1) {
+    return Array.isArray(tracks) ? [...tracks] : [];
+  }
+
+  const slotMap = new Map();
+  if (Array.isArray(slots)) {
+    for (const slot of slots) {
+      if (slot && slot.id !== undefined && slot.id !== null) {
+        slotMap.set(Number(slot.id), slot);
+      }
+    }
+  }
+
+  const getRank = (track) => {
+    const slotId = track?.expectedSlotId ?? track?.expectedSlot?.id ?? null;
+    const mapped =
+      slotId !== null && slotId !== undefined
+        ? slotMap.get(Number(slotId)) ?? null
+        : null;
+    const slot = track?.expectedSlot || mapped;
+    const startOffsetMin = Number.isFinite(slot?.startOffsetMin)
+      ? slot.startOffsetMin
+      : Number.isFinite(mapped?.startOffsetMin)
+        ? mapped.startOffsetMin
+        : null;
+    const sortOrder = Number.isFinite(slot?.sortOrder)
+      ? slot.sortOrder
+      : Number.isFinite(mapped?.sortOrder)
+        ? mapped.sortOrder
+        : null;
+
+    if (startOffsetMin === null && sortOrder === null) {
+      return { hasSlot: 1, startOffsetMin: Infinity, sortOrder: Infinity };
+    }
+    return {
+      hasSlot: 0,
+      startOffsetMin: startOffsetMin ?? Infinity,
+      sortOrder: sortOrder ?? Infinity,
+    };
+  };
+
+  return [...tracks].sort((a, b) => {
+    const ra = getRank(a);
+    const rb = getRank(b);
+    return (
+      ra.hasSlot - rb.hasSlot ||
+      ra.startOffsetMin - rb.startOffsetMin ||
+      ra.sortOrder - rb.sortOrder
+    );
+  });
+}

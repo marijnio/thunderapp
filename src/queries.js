@@ -57,6 +57,8 @@ export function mapTrackRow(row, pickMap, slotMap = null) {
         artist: matchedSlot.artist,
         startTime: matchedSlot.startTime,
         endTime: matchedSlot.endTime,
+        startOffsetMin: matchedSlot.startOffsetMin,
+        sortOrder: matchedSlot.sortOrder,
       }
     : null;
 
@@ -85,6 +87,24 @@ export function enrichTracks(db, rows) {
   const pickMap = buildPickMap(db);
   const slotMap = buildSlotMap(db);
   return rows.map((row) => mapTrackRow(row, pickMap, slotMap));
+}
+
+export function listUserTracks(db, userId) {
+  const rows = db
+    .prepare(
+      `SELECT t.*
+       FROM tracks t
+       LEFT JOIN timetable_slots s ON s.id = t.expected_slot_id
+       WHERE t.user_id = ?
+       ORDER BY
+         CASE WHEN s.id IS NULL THEN 1 ELSE 0 END ASC,
+         s.start_offset_min ASC,
+         s.sort_order ASC,
+         t.created_at ASC,
+         t.id ASC`
+    )
+    .all(userId);
+  return enrichTracks(db, rows);
 }
 
 export function buildLeaderboard(db) {

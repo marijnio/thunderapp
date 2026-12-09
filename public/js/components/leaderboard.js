@@ -1,6 +1,10 @@
 import { apiFetch } from '../api.js';
 import { store } from '../state.js';
-import { escapeHtml, safeExternalUrl } from '../utils.js';
+import {
+  escapeHtml,
+  safeExternalUrl,
+  sortTracksByAppearance,
+} from '../utils.js';
 import { renderAvatar } from './avatar.js';
 import {
   bindPlayButtons,
@@ -36,7 +40,12 @@ async function openPlayerModal(playerId, fallbackName) {
     const data = await apiFetch(`/api/players/${playerId}/tracks`);
     if (!root.querySelector('#player-modal-backdrop')) return;
 
-    const { player, tracks } = data;
+    const { player } = data;
+    const slots =
+      Array.isArray(store.state.timetableSlots) && store.state.timetableSlots.length > 0
+        ? store.state.timetableSlots
+        : store.state.timetable?.slots || [];
+    const tracks = sortTracksByAppearance(data.tracks || [], slots);
     root.innerHTML = `
       <div class="modal-backdrop" id="player-modal-backdrop">
         <div class="modal-panel" role="dialog" aria-modal="true">

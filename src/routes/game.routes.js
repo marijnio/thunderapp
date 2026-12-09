@@ -10,9 +10,9 @@ import { getMaxTracks, getSetting } from '../db.js';
 import { listMemes } from '../memes.js';
 import {
   buildLeaderboard,
-  enrichTracks,
   listMapMarkers,
   listTimetableSlots,
+  listUserTracks,
 } from '../queries.js';
 import { extractSpotifyTrackId } from '../spotify.js';
 
@@ -112,14 +112,6 @@ export function createGameRouter(db, config, { requireAuth }) {
       }
     }
 
-    const myRows = db
-      .prepare(
-        `SELECT * FROM tracks
-         WHERE user_id = ?
-         ORDER BY played ASC, created_at ASC, id ASC`
-      )
-      .all(req.user.id);
-
     return res.json({
       user: req.user,
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
@@ -128,7 +120,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       eventConfig: getEventConfig(db, config),
       serverTime: new Date().toISOString(),
       leaderboard: buildLeaderboard(db),
-      myTracks: enrichTracks(db, myRows),
+      myTracks: listUserTracks(db, req.user.id),
       groupSuggestions: getGroupSuggestions(db),
       timetableSlots: listTimetableSlots(db),
       mapMarkers: listMapMarkers(db),
@@ -155,15 +147,7 @@ export function createGameRouter(db, config, { requireAuth }) {
       return res.status(404).json({ error: 'Player not found' });
     }
 
-    const rows = db
-      .prepare(
-        `SELECT * FROM tracks
-         WHERE user_id = ?
-         ORDER BY played DESC, artist COLLATE NOCASE ASC, title COLLATE NOCASE ASC`
-      )
-      .all(playerId);
-
-    const tracks = enrichTracks(db, rows);
+    const tracks = listUserTracks(db, playerId);
     const score = tracks.filter((t) => t.played).length;
 
     return res.json({

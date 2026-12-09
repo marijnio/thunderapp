@@ -5,7 +5,7 @@ import {
   normalizeTrackKey,
   validateListenUrl,
 } from '../normalize.js';
-import { enrichTracks } from '../queries.js';
+import { enrichTracks, listUserTracks } from '../queries.js';
 import {
   extractSpotifyTrackId,
   resolveSpotifyTrack,
@@ -87,16 +87,8 @@ export function createTracksRouter(
   });
 
   router.get('/mine', (req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT * FROM tracks
-         WHERE user_id = ?
-         ORDER BY played ASC, created_at ASC, id ASC`
-      )
-      .all(req.user.id);
-
     return res.json({
-      tracks: enrichTracks(db, rows),
+      tracks: listUserTracks(db, req.user.id),
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: getMaxTracks(db),

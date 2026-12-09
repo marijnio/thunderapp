@@ -5,7 +5,12 @@ import {
   getQueuedTrackIds,
 } from '../api.js';
 import { store } from '../state.js';
-import { escapeHtml, generateUuid, safeExternalUrl } from '../utils.js';
+import {
+  escapeHtml,
+  generateUuid,
+  safeExternalUrl,
+  sortTracksByAppearance,
+} from '../utils.js';
 import { closeMemeModal, showMemeModal } from './memeModal.js';
 import { showUndoToast } from './notifications.js';
 import {
@@ -642,16 +647,17 @@ export function renderMyTracks(container, { refreshState }) {
     isOffline,
   } = store.state;
 
+  const sortedTracks = sortTracksByAppearance(myTracks, getAvailableSlots());
   const effectiveMode = draftLocked ? 'rave' : trackMode;
-  const totalCount = myTracks.length;
-  const playedCount = myTracks.filter((t) => t.played).length;
+  const totalCount = sortedTracks.length;
+  const playedCount = sortedTracks.filter((t) => t.played).length;
   const queuedIds = getQueuedTrackIds();
 
-  let filteredRaveTracks = myTracks;
+  let filteredRaveTracks = sortedTracks;
   if (raveFilter === 'left') {
-    filteredRaveTracks = myTracks.filter((t) => !t.played);
+    filteredRaveTracks = sortedTracks.filter((t) => !t.played);
   } else if (raveFilter === 'played') {
-    filteredRaveTracks = myTracks.filter((t) => t.played);
+    filteredRaveTracks = sortedTracks.filter((t) => t.played);
   }
 
   const counterLabel =
@@ -750,7 +756,7 @@ export function renderMyTracks(container, { refreshState }) {
         </button>
       </div>
 
-      ${myTracks.length === 0
+      ${sortedTracks.length === 0
         ? `
         <div class="empty-state">
           <div class="empty-state-title">NO TRACKS PICKED YET</div>
@@ -759,7 +765,7 @@ export function renderMyTracks(container, { refreshState }) {
       `
         : `
         <div class="track-list">
-          ${myTracks
+          ${sortedTracks
           .map((track) => {
             const playBtn = renderPlayActionButton(track);
             return `

@@ -290,8 +290,15 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
                 COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName
          FROM tracks t
          JOIN users u ON u.id = t.user_id
+         LEFT JOIN timetable_slots s ON s.id = t.expected_slot_id
          ${where}
-         ORDER BY t.played DESC, t.played_at DESC, displayName COLLATE NOCASE ASC, t.artist COLLATE NOCASE ASC`
+         ORDER BY
+           CASE WHEN s.id IS NULL THEN 1 ELSE 0 END ASC,
+           s.start_offset_min ASC,
+           s.sort_order ASC,
+           displayName COLLATE NOCASE ASC,
+           t.created_at ASC,
+           t.id ASC`
       )
       .all(...params);
 

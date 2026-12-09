@@ -1454,3 +1454,167 @@ test('API exposes X-App-Version header and health appVersion', async () => {
     await customSrv.stop();
   }
 });
+
+test('track lists sort by linked artist order of appearance across mine, state, player inspect, and admin', async () => {
+  const srv = await bootServer();
+  try {
+    const admin = createHttpClient(srv.baseUrl);
+    const p1 = createHttpClient(srv.baseUrl);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+
+    const createdP1 = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    assert.equal(createdP1.status, 201);
+    const sanderId = createdP1.json.user.id;
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+
+    const state0 = await p1.get('/api/state');
+    const slots = state0.json.timetableSlots;
+    const publicDomain = slots.find((s) => s.artist === 'PUBLIC DOMAIN');
+    const panic = slots.find((s) => s.artist.includes('PANIC'));
+    const promo = slots.find((s) => s.artist === 'PROMO');
+    const drokz = slots.find((s) => s.artist.includes('DROKZ'));
+    assert.ok(publicDomain && panic && promo && drokz);
+
+    // Add tracks intentionally out of chronological order, including ties and unlinked tracks
+    const tDrokz = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(1)}`,
+        expectedSlotId: drokz.id,
+      })
+    ).json.track;
+    const tUnlinked1 = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(2)}`,
+      })
+    ).json.track;
+    const tPromo1 = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(3)}`,
+        expectedSlotId: promo.id,
+      })
+    ).json.track;
+    const tPublicDomain = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(4)}`,
+        expectedSlotId: publicDomain.id,
+      })
+    ).json.track;
+    const tPromo2 = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(5)}`,
+        expectedSlotId: promo.id,
+      })
+    ).json.track;
+    const tUnlinked2 = (
+      await p1.post('/api/tracks', {
+        spotifyUrl: `https://open.spotify.com/track/${makeFakeTrackId(6)}`,
+      })
+    ).json.track;
+
+    const expectedOrder = [
+      tPublicDomain.id,
+      tPromo1.id,
+      tPromo2.id,
+      tDrokz.id,
+      tUnlinked1.id,
+      tUnlinked2.id,
+    ];
+
+    // Verify expectedSlot exposes startOffsetMin and sortOrder
+    assert.equal(tPublicDomain.expectedSlot.startOffsetMin, publicDomain.startOffsetMin);
+    assert.equal(tPublicDomain.expectedSlot.sortOrder, publicDomain.sortOrder);
+
+    const mine1 = await p1.get('/api/tracks/mine');
+    assert.deepEqual(
+      mine1.json.tracks.map((t) => t.id),
+      expectedOrder
+    );
+
+    const state1 = await p1.get('/api/state');
+    assert.deepEqual(
+      state1.json.myTracks.map((t) => t.id),
+      expectedOrder
+    );
+
+    const inspect1 = await admin.get(`/api/players/${sanderId}/tracks`);
+    assert.deepEqual(
+      inspect1.json.tracks.map((t) => t.id),
+      expectedOrder
+    );
+
+    const adminTracks1 = await admin.get(`/api/admin/tracks?userId=${sanderId}`);
+    assert.deepEqual(
+      adminTracks1.json.tracks.map((t) => t.id),
+      expectedOrder
+    );
+
+    // Re-linking unlinked track to PANIC (21:00) moves it right after PUBLIC DOMAIN (20:00)
+    const relinkRes = await p1.put(`/api/tracks/${tUnlinked2.id}`, {
+      expectedSlotId: panic.id,
+    });
+    assert.equal(relinkRes.status, 200);
+
+    // Clearing PUBLIC DOMAIN moves it to the bottom (after tUnlinked1? No, tUnlinked1 has lower id)
+    const clearRes = await p1.put(`/api/tracks/${tPublicDomain.id}`, {
+      expectedSlotId: null,
+    });
+    assert.equal(clearRes.status, 200);
+
+    const expectedAfterRelink = [
+      tUnlinked2.id, // PANIC (21:00)
+      tPromo1.id, // PROMO (00:05)
+      tPromo2.id, // PROMO (00:05)
+      tDrokz.id, // DROKZ (06:30)
+      tUnlinked1.id, // unlinked (id 2)
+      tPublicDomain.id, // unlinked (id 4)
+    ];
+
+    const mine2 = await p1.get('/api/tracks/mine');
+    assert.deepEqual(
+      mine2.json.tracks.map((t) => t.id),
+      expectedAfterRelink
+    );
+
+    // Marking a later track and an earlier track played preserves appearance order everywhere
+    await admin.put('/api/admin/settings', { liveMode: true });
+    assert.equal(
+      (await p1.post(`/api/tracks/${tDrokz.id}/played`, {})).status,
+      200
+    );
+    assert.equal(
+      (await p1.post(`/api/tracks/${tUnlinked2.id}/played`, {})).status,
+      200
+    );
+
+    const statePlayed = await p1.get('/api/state');
+    assert.deepEqual(
+      statePlayed.json.myTracks.map((t) => t.id),
+      expectedAfterRelink
+    );
+
+    const inspectPlayed = await admin.get(`/api/players/${sanderId}/tracks`);
+    assert.deepEqual(
+      inspectPlayed.json.tracks.map((t) => t.id),
+      expectedAfterRelink
+    );
+
+    const adminPlayedOnly = await admin.get(
+      `/api/admin/tracks?userId=${sanderId}&playedOnly=1`
+    );
+    assert.deepEqual(
+      adminPlayedOnly.json.tracks.map((t) => t.id),
+      [tUnlinked2.id, tDrokz.id]
+    );
+  } finally {
+    await srv.stop();
+  }
+});
