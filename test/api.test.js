@@ -123,6 +123,18 @@ function createHttpClient(baseUrl) {
     post: (p, b) => request('POST', p, b),
     put: (p, b) => request('PUT', p, b),
     del: (p) => request('DELETE', p),
+    async putRaw(p, contentType, rawBody) {
+      const headers = { 'Content-Type': contentType };
+      if (cookieHeader) headers.Cookie = cookieHeader;
+      const res = await fetch(`${baseUrl}${p}`, {
+        method: 'PUT',
+        headers,
+        body: rawBody,
+      });
+      const ct = res.headers.get('content-type') || '';
+      const json = ct.includes('application/json') ? await res.json() : null;
+      return { status: res.status, json };
+    },
     clearCookie: () => {
       cookieHeader = '';
     },
@@ -771,6 +783,7 @@ test('initDb migrates legacy tracks, score_events, and track_key edition suffixe
       .all()
       .map((t) => t.name);
     assert.equal(tables.includes('map_markers'), true);
+    assert.equal(tables.includes('bpm_logs'), true);
 
     const t1 = migrated.prepare('SELECT track_key FROM tracks WHERE id = 1').get();
     assert.equal(t1.track_key, 'angerfist::incoming');
@@ -1942,6 +1955,193 @@ test('split-pot uniqueness scoring: dynamic points, resolve preview, timetable g
     const sanderAdmin = adminUsers.json.users.find((u) => u.username === 'Sander');
     assert.equal(bramAdmin.score, 100);
     assert.equal(sanderAdmin.score, 50);
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('universal admin partyTimeOverrideMin and BPM meter/log API (create, context attribution, displayName/avatar, permissions, real-time nowFn)', async () => {
+  // Start with controllable clock: 2026-12-09 12:00 UTC (pre-party before 2026-12-11)
+  let currentNowMs = Date.parse('2026-12-09T12:00:00.000Z');
+  const srv = await bootServer({
+    nowFn: () => currentNowMs,
+  });
+
+  try {
+    const unauth = createHttpClient(srv.baseUrl);
+    const admin = createHttpClient(srv.baseUrl);
+    const p1 = createHttpClient(srv.baseUrl);
+    const p2 = createHttpClient(srv.baseUrl);
+
+    // Unauthenticated BPM endpoints return 401
+    assert.equal((await unauth.get('/api/bpm')).status, 401);
+    assert.equal((await unauth.post('/api/bpm', { bpm: 180 })).status, 401);
+    assert.equal((await unauth.del('/api/bpm/1')).status, 401);
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+    await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    await admin.post('/api/admin/users', {
+      username: 'Lotte',
+      password: 'pass2',
+      role: 'player',
+    });
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+    await p2.post('/api/auth/login', { username: 'Lotte', password: 'pass2' });
+
+    // Non-admin cannot change partyTimeOverrideMin
+    const forbiddenOverride = await p1.put('/api/admin/settings', {
+      partyTimeOverrideMin: 255,
+    });
+    assert.equal(forbiddenOverride.status, 403);
+
+    // Invalid partyTimeOverrideMin values rejected with 400
+    for (const bad of [-1, 661, 12.5, 'abc', true]) {
+      const badRes = await admin.put('/api/admin/settings', {
+        partyTimeOverrideMin: bad,
+      });
+      assert.equal(badRes.status, 400);
+    }
+
+    // Falsy boundary 0 (20:00 -> PUBLIC DOMAIN) persists properly
+    const setZero = await admin.put('/api/admin/settings', {
+      partyTimeOverrideMin: 0,
+    });
+    assert.equal(setZero.status, 200);
+    assert.equal(setZero.json.partyTimeOverrideMin, 0);
+
+    const stateAtZero = await p1.get('/api/state');
+    assert.equal(stateAtZero.json.eventConfig.partyTimeOverrideMin, 0);
+    const ttAtZero = await p1.get('/api/timetable');
+    assert.equal(ttAtZero.json.partyTimeOverrideMin, 0);
+
+    // Invalid BPM values rejected with 400
+    for (const badBpm of [39, 401, 'fast', null, NaN]) {
+      const badRes = await p1.post('/api/bpm', { bpm: badBpm });
+      assert.equal(badRes.status, 400);
+    }
+    const badTapCount = await p1.post('/api/bpm', { bpm: 180, tapCount: 1 });
+    assert.equal(badTapCount.status, 400);
+
+    // Update Sander's displayName and avatar before logging so we verify live join
+    await p1.put('/api/profile/display-name', { displayName: 'Gabber Sander' });
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const avatarUpload = await p1.putRaw('/api/profile/avatar', 'image/png', pngBytes);
+    assert.equal(avatarUpload.status, 200);
+    const sanderAvatarUrl = avatarUpload.json.avatarUrl;
+
+    // 1. Simulated PROMO (255 -> 00:15)
+    await admin.put('/api/admin/settings', { partyTimeOverrideMin: 255 });
+    const logPromo = await p1.post('/api/bpm', { bpm: 185.6, tapCount: 8 });
+    assert.equal(logPromo.status, 201);
+    assert.equal(logPromo.json.log.bpm, 186);
+    assert.equal(logPromo.json.log.tapCount, 8);
+    assert.equal(logPromo.json.log.artistName, 'PROMO');
+    assert.equal(logPromo.json.log.slotStartTime, '00:05');
+    assert.equal(logPromo.json.log.slotEndTime, '01:00');
+    assert.equal(logPromo.json.log.partyClock, '00:15');
+    assert.equal(logPromo.json.log.partyOffsetMin, 255);
+    assert.equal(logPromo.json.log.isShow, false);
+    assert.equal(logPromo.json.log.isSimulatedTime, true);
+    assert.equal(logPromo.json.log.displayName, 'Gabber Sander');
+    assert.equal(logPromo.json.log.avatarUrl, sanderAvatarUrl);
+
+    // 2. Simulated Mystery Show ??? (375 -> 02:15)
+    await admin.put('/api/admin/settings', { partyTimeOverrideMin: 375 });
+    const logShow = await p2.post('/api/bpm', { bpm: 210, tapCount: 12 });
+    assert.equal(logShow.status, 201);
+    assert.equal(logShow.json.log.artistName, '???');
+    assert.equal(logShow.json.log.isShow, true);
+    assert.equal(logShow.json.log.partyClock, '02:15');
+    assert.equal(logShow.json.log.isSimulatedTime, true);
+    assert.equal(logShow.json.log.displayName, 'Lotte');
+
+    // 3. Simulated CHANGEOVER gap (240 -> 00:00)
+    await admin.put('/api/admin/settings', { partyTimeOverrideMin: 240 });
+    const logGap = await p1.post('/api/bpm', { bpm: 140 });
+    assert.equal(logGap.status, 201);
+    assert.equal(logGap.json.log.slotId, null);
+    assert.equal(logGap.json.log.artistName, 'CHANGEOVER');
+    assert.equal(logGap.json.log.partyClock, '00:00');
+    assert.equal(logGap.json.log.isSimulatedTime, true);
+
+    // 4. Simulated AFTERPARTY (660 -> 07:00)
+    await admin.put('/api/admin/settings', { partyTimeOverrideMin: 660 });
+    const logAfter = await p1.post('/api/bpm', { bpm: 165, tapCount: 4 });
+    assert.equal(logAfter.status, 201);
+    assert.equal(logAfter.json.log.slotId, null);
+    assert.equal(logAfter.json.log.artistName, 'AFTERPARTY');
+    assert.equal(logAfter.json.log.partyClock, '07:00');
+    assert.equal(logAfter.json.log.isSimulatedTime, true);
+
+    // 5. Clear override with empty string / null -> falls back to real time via nowFn
+    const clearOverride = await admin.put('/api/admin/settings', {
+      partyTimeOverrideMin: '',
+    });
+    assert.equal(clearOverride.status, 200);
+    assert.equal(clearOverride.json.partyTimeOverrideMin, null);
+
+    // Pre-party real time (2026-12-09 13:00 CET)
+    const logPreParty = await p1.post('/api/bpm', { bpm: 135, tapCount: 4 });
+    assert.equal(logPreParty.status, 201);
+    assert.equal(logPreParty.json.log.artistName, 'PRE-PARTY');
+    assert.equal(logPreParty.json.log.partyClock, '13:00');
+    assert.equal(logPreParty.json.log.isSimulatedTime, false);
+
+    // Real event night: 2026-12-12 01:15 UTC = 02:15 CET (??? mystery show live!)
+    currentNowMs = Date.parse('2026-12-12T01:15:00.000Z');
+    const clearNull = await admin.put('/api/admin/settings', {
+      partyTimeOverrideMin: null,
+    });
+    assert.equal(clearNull.status, 200);
+    assert.equal(clearNull.json.partyTimeOverrideMin, null);
+
+    const logRealShow = await p2.post('/api/bpm', { bpm: 202, tapCount: 6 });
+    assert.equal(logRealShow.status, 201);
+    assert.equal(logRealShow.json.log.artistName, '???');
+    assert.equal(logRealShow.json.log.isShow, true);
+    assert.equal(logRealShow.json.log.partyClock, '02:15');
+    assert.equal(logRealShow.json.log.isSimulatedTime, false);
+
+    // GET /api/bpm and GET /api/state return newest-first logs with live displayName/avatarUrl
+    const bpmGet = await p1.get('/api/bpm');
+    assert.equal(bpmGet.status, 200);
+    assert.equal(bpmGet.json.logs.length, 6);
+    assert.equal(bpmGet.json.logs[0].id, logRealShow.json.log.id);
+    assert.equal(bpmGet.json.partyTime.artistName, '???');
+    assert.equal(bpmGet.json.partyTime.isSimulatedTime, undefined);
+    assert.equal(bpmGet.json.partyTime.isOverride, false);
+
+    const stateCheck = await p1.get('/api/state');
+    assert.equal(stateCheck.status, 200);
+    assert.equal(stateCheck.json.bpmLogs.length, 6);
+    assert.equal(stateCheck.json.bpmLogs[0].id, logRealShow.json.log.id);
+    assert.equal(stateCheck.json.eventConfig.partyTimeOverrideMin, null);
+
+    // Delete permissions: author can delete own, other player gets 403, admin can delete any, missing returns 404
+    const forbiddenDel = await p1.del(`/api/bpm/${logShow.json.log.id}`);
+    assert.equal(forbiddenDel.status, 403);
+
+    const ownDel = await p1.del(`/api/bpm/${logPreParty.json.log.id}`);
+    assert.equal(ownDel.status, 200);
+    assert.equal(ownDel.json.logs.length, 5);
+
+    const adminDel = await admin.del(`/api/bpm/${logShow.json.log.id}`);
+    assert.equal(adminDel.status, 200);
+    assert.equal(adminDel.json.logs.length, 4);
+
+    const missingDel = await admin.del('/api/bpm/999999');
+    assert.equal(missingDel.status, 404);
   } finally {
     await srv.stop();
   }

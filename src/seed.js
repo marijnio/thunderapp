@@ -170,6 +170,7 @@ export function seedDatabase(db, config) {
     event_name: 'Friday Timetable — ORDER',
     event_date: config.eventDate,
     event_timezone: config.eventTimezone,
+    party_time_override_min: '',
   };
 
   const insertSetting = db.prepare(

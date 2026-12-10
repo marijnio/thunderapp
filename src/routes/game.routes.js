@@ -6,11 +6,19 @@ import {
   MAX_AVATAR_BYTES,
   saveAvatarFile,
 } from '../avatars.js';
-import { getMaxTracks, getSetting } from '../db.js';
+import {
+  getMaxTracks,
+  getPartyTimeOverrideMin,
+  getSetting,
+  MAX_BPM,
+  MIN_BPM,
+} from '../db.js';
 import { listMemes } from '../memes.js';
+import { resolvePartyTime } from '../partyTime.js';
 import {
   buildLeaderboard,
   buildPickMap,
+  listBpmLogs,
   listMapMarkers,
   listTimetableSlots,
   listUserTracks,
@@ -23,10 +31,16 @@ function getEventConfig(db, config) {
     eventName: getSetting(db, 'event_name', 'Friday Timetable — ORDER'),
     eventDate: getSetting(db, 'event_date', config.eventDate),
     eventTimezone: getSetting(db, 'event_timezone', config.eventTimezone),
+    partyTimeOverrideMin: getPartyTimeOverrideMin(db),
   };
 }
 
-export function createGameRouter(db, config, { requireAuth }) {
+export function createGameRouter(
+  db,
+  config,
+  { requireAuth },
+  { nowFn = () => Date.now() } = {}
+) {
   const router = Router();
   router.use(requireAuth);
 
@@ -59,11 +73,12 @@ export function createGameRouter(db, config, { requireAuth }) {
       maxTracks: getMaxTracks(db),
       baseTrackPoints: BASE_TRACK_POINTS,
       eventConfig: getEventConfig(db, config),
-      serverTime: new Date().toISOString(),
+      serverTime: new Date(nowFn()).toISOString(),
       leaderboard: buildLeaderboard(db),
       myTracks: listUserTracks(db, req.user.id),
       timetableSlots: listTimetableSlots(db),
       mapMarkers: listMapMarkers(db),
+      bpmLogs: listBpmLogs(db),
       newEvents,
       latestEventId,
     });
@@ -225,7 +240,8 @@ export function createGameRouter(db, config, { requireAuth }) {
       eventName: eventConfig.eventName,
       eventDate: eventConfig.eventDate,
       eventTimezone: eventConfig.eventTimezone,
-      serverTime: new Date().toISOString(),
+      partyTimeOverrideMin: eventConfig.partyTimeOverrideMin,
+      serverTime: new Date(nowFn()).toISOString(),
       totalMinutes: 660,
       slots: enrichedSlots,
     });
@@ -396,6 +412,117 @@ export function createGameRouter(db, config, { requireAuth }) {
         displayName: effectiveName,
       },
     });
+  });
+
+  router.get('/bpm', (req, res) => {
+    const eventConfig = getEventConfig(db, config);
+    const slots = listTimetableSlots(db);
+    const nowMs = nowFn();
+    const partyTime = resolvePartyTime({
+      eventDate: eventConfig.eventDate,
+      eventTimezone: eventConfig.eventTimezone,
+      partyTimeOverrideMin: eventConfig.partyTimeOverrideMin,
+      nowMs,
+      slots,
+    });
+
+    return res.json({
+      logs: listBpmLogs(db),
+      partyTime,
+      serverTime: new Date(nowMs).toISOString(),
+    });
+  });
+
+  router.post('/bpm', (req, res) => {
+    const rawBpm = req.body?.bpm;
+    if (typeof rawBpm !== 'number' || !Number.isFinite(rawBpm)) {
+      return res
+        .status(400)
+        .json({ error: 'BPM must be a number between 40 and 400' });
+    }
+    const bpm = Math.round(rawBpm);
+    if (bpm < MIN_BPM || bpm > MAX_BPM) {
+      return res
+        .status(400)
+        .json({ error: 'BPM must be a number between 40 and 400' });
+    }
+
+    const rawTapCount = req.body?.tapCount;
+    let tapCount = null;
+    if (rawTapCount !== undefined && rawTapCount !== null) {
+      if (
+        typeof rawTapCount !== 'number' ||
+        !Number.isInteger(rawTapCount) ||
+        rawTapCount < 2 ||
+        rawTapCount > 9999
+      ) {
+        return res.status(400).json({ error: 'Invalid tap count' });
+      }
+      tapCount = rawTapCount;
+    }
+
+    const eventConfig = getEventConfig(db, config);
+    const slots = listTimetableSlots(db);
+    const nowMs = nowFn();
+    const partyTime = resolvePartyTime({
+      eventDate: eventConfig.eventDate,
+      eventTimezone: eventConfig.eventTimezone,
+      partyTimeOverrideMin: eventConfig.partyTimeOverrideMin,
+      nowMs,
+      slots,
+    });
+    const createdAt = new Date(nowMs).toISOString();
+
+    const info = db
+      .prepare(
+        `INSERT INTO bpm_logs (
+           user_id, bpm, tap_count, slot_id, artist_name,
+           slot_start_time, slot_end_time, party_clock,
+           party_offset_min, is_simulated_time, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        req.user.id,
+        bpm,
+        tapCount,
+        partyTime.slotId,
+        partyTime.artistName,
+        partyTime.slotStartTime,
+        partyTime.slotEndTime,
+        partyTime.clock,
+        partyTime.offsetMin,
+        partyTime.isOverride ? 1 : 0,
+        createdAt
+      );
+
+    const insertedId = Number(info.lastInsertRowid);
+    const logs = listBpmLogs(db);
+    const log = logs.find((item) => item.id === insertedId) || null;
+
+    return res.status(201).json({ log, logs });
+  });
+
+  router.delete('/bpm/:id', (req, res) => {
+    const entryId = Number(req.params.id);
+    if (!Number.isInteger(entryId) || entryId <= 0) {
+      return res.status(400).json({ error: 'Invalid BPM entry ID' });
+    }
+
+    const existing = db
+      .prepare('SELECT id, user_id FROM bpm_logs WHERE id = ?')
+      .get(entryId);
+    if (!existing) {
+      return res.status(404).json({ error: 'BPM entry not found' });
+    }
+
+    if (existing.user_id !== req.user.id && req.user.role !== 'admin') {
+      return res
+        .status(403)
+        .json({ error: 'You can only delete your own BPM entries' });
+    }
+
+    db.prepare('DELETE FROM bpm_logs WHERE id = ?').run(entryId);
+    return res.json({ ok: true, logs: listBpmLogs(db) });
   });
 
   return router;

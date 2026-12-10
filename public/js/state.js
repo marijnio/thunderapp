@@ -12,6 +12,7 @@ const initialState = {
     eventName: 'Friday Timetable — ORDER',
     eventDate: '2026-12-11',
     eventTimezone: 'Europe/Amsterdam',
+    partyTimeOverrideMin: null,
   },
   serverTimeOffsetMs: 0,
   myTracks: [],
@@ -19,6 +20,7 @@ const initialState = {
   timetableSlots: [],
   memes: [],
   mapMarkers: [],
+  bpmLogs: [],
   timetable: null,
   latestEventId: null,
   pendingQueueCount: 0,
@@ -27,7 +29,10 @@ const initialState = {
 };
 
 export const store = {
-  state: { ...initialState },
+  state: {
+    ...initialState,
+    eventConfig: { ...initialState.eventConfig },
+  },
   listeners: new Set(),
 
   subscribe(fn) {
@@ -56,6 +61,7 @@ export const store = {
         timetable,
         memes,
         mapMarkers,
+        bpmLogs,
       } = this.state;
       if (!user) return;
       localStorage.setItem(
@@ -72,6 +78,7 @@ export const store = {
           timetable,
           memes,
           mapMarkers,
+          bpmLogs,
         })
       );
     } catch {
@@ -92,7 +99,10 @@ export const store = {
             Number.isInteger(parsed.maxTracks) && parsed.maxTracks > 0
               ? parsed.maxTracks
               : this.state.maxTracks,
-          eventConfig: parsed.eventConfig || this.state.eventConfig,
+          eventConfig: {
+            ...initialState.eventConfig,
+            ...(parsed.eventConfig || {}),
+          },
           myTracks: Array.isArray(parsed.myTracks) ? parsed.myTracks : [],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
           timetableSlots: Array.isArray(parsed.timetableSlots)
@@ -101,6 +111,7 @@ export const store = {
           timetable: parsed.timetable || null,
           memes: Array.isArray(parsed.memes) ? parsed.memes : [],
           mapMarkers: Array.isArray(parsed.mapMarkers) ? parsed.mapMarkers : [],
+          bpmLogs: Array.isArray(parsed.bpmLogs) ? parsed.bpmLogs : [],
           trackMode: parsed.draftLocked ? 'rave' : this.state.trackMode,
         });
       }
@@ -119,7 +130,10 @@ export const store = {
 
   reset() {
     this.clearSnapshot();
-    this.state = { ...initialState };
+    this.state = {
+      ...initialState,
+      eventConfig: { ...initialState.eventConfig },
+    };
     for (const fn of this.listeners) {
       fn(this.state);
     }

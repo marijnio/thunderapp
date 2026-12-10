@@ -83,11 +83,27 @@ export function initDb(dbPath) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS bpm_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bpm INTEGER NOT NULL CHECK (bpm >= 40 AND bpm <= 400),
+      tap_count INTEGER,
+      slot_id INTEGER REFERENCES timetable_slots(id) ON DELETE SET NULL,
+      artist_name TEXT NOT NULL DEFAULT '',
+      slot_start_time TEXT NOT NULL DEFAULT '',
+      slot_end_time TEXT NOT NULL DEFAULT '',
+      party_clock TEXT NOT NULL DEFAULT '',
+      party_offset_min INTEGER,
+      is_simulated_time INTEGER NOT NULL DEFAULT 0 CHECK (is_simulated_time IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_tracks_user ON tracks(user_id);
     CREATE INDEX IF NOT EXISTS idx_tracks_key ON tracks(track_key);
     CREATE INDEX IF NOT EXISTS idx_score_events_id ON score_events(id);
+    CREATE INDEX IF NOT EXISTS idx_bpm_logs_created ON bpm_logs(id DESC);
   `);
 
   const trackColumns = new Set(
@@ -168,6 +184,9 @@ export function initDb(dbPath) {
 export const DEFAULT_MAX_TRACKS = 10;
 export const MIN_MAX_TRACKS = 1;
 export const MAX_MAX_TRACKS = 100;
+export const PARTY_TOTAL_MINUTES = 660;
+export const MIN_BPM = 40;
+export const MAX_BPM = 400;
 
 export function getSetting(db, key, fallback = null) {
   const row = db
@@ -194,4 +213,28 @@ export function getMaxTracks(db) {
     return parsed;
   }
   return DEFAULT_MAX_TRACKS;
+}
+
+export function getPartyTimeOverrideMin(db) {
+  const raw = getSetting(db, 'party_time_override_min', '');
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (trimmed === '' || !/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (
+    Number.isInteger(parsed) &&
+    parsed >= 0 &&
+    parsed <= PARTY_TOTAL_MINUTES
+  ) {
+    return parsed;
+  }
+  return null;
+}
+
+export function setPartyTimeOverrideMin(db, value) {
+  if (value === null || value === undefined || value === '') {
+    setSetting(db, 'party_time_override_min', '');
+  } else {
+    setSetting(db, 'party_time_override_min', String(value));
+  }
 }

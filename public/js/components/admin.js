@@ -1,4 +1,9 @@
 import { apiFetch } from '../api.js';
+import {
+  formatOffsetToClock,
+  PARTY_TOTAL_MINUTES,
+  resolvePartyTime,
+} from '../partyTime.js';
 import { store } from '../state.js';
 import { escapeHtml, getTrackPoints, sortTracksByAppearance } from '../utils.js';
 import { renderAvatar } from './avatar.js';
@@ -7,6 +12,7 @@ import { renderTrackArt } from './spotifyPlayer.js';
 
 let adminFilterUserId = '';
 let adminPlayedOnly = true;
+let lastOverrideMin = 315; // 01:15 default when enabling override
 
 function formatMemeLabel(url) {
   const raw = String(url || '').split('/').pop() || String(url || '');
@@ -181,6 +187,35 @@ export async function renderAdmin(container, { refreshState }) {
     user: currentUser,
   } = store.state;
 
+  const overrideMin = Number.isInteger(eventConfig?.partyTimeOverrideMin)
+    ? eventConfig.partyTimeOverrideMin
+    : null;
+  const overrideEnabled = overrideMin !== null;
+  if (overrideEnabled) {
+    lastOverrideMin = overrideMin;
+  }
+  const sliderVal = overrideEnabled ? overrideMin : lastOverrideMin;
+
+  const formatOverrideReadout = (offsetMin) => {
+    const resolved = resolvePartyTime({
+      eventDate: eventConfig?.eventDate,
+      eventTimezone: eventConfig?.eventTimezone || 'Europe/Amsterdam',
+      partyTimeOverrideMin: offsetMin,
+      slots,
+    });
+    const suffix = resolved.isShow ? ' (SHOW)' : '';
+    return `${resolved.clock} · ${resolved.artistName}${suffix}`;
+  };
+
+  const quickJumpOptions = [
+    ...slots.map((slot) => ({
+      offsetMin: slot.startOffsetMin,
+      label: `${slot.startTime} · ${slot.artist}`,
+    })),
+    { offsetMin: 240, label: '00:00 · CHANGEOVER' },
+    { offsetMin: PARTY_TOTAL_MINUTES, label: '07:00 · PARTY END' },
+  ].sort((a, b) => a.offsetMin - b.offsetMin);
+
   const showToastNotice = (msg) => {
     const notice = container.querySelector('#admin-notice');
     if (notice) {
@@ -193,7 +228,7 @@ export async function renderAdmin(container, { refreshState }) {
     <div class="page-title-row">
       <div>
         <h1 class="page-title">ADMIN PANEL</h1>
-        <p class="page-subtitle">Event locks, live mode, track limit, crew accounts & score overrides</p>
+        <p class="page-subtitle">Event locks, live mode, party time override, track limit, crew accounts & score overrides</p>
       </div>
     </div>
 
@@ -273,6 +308,55 @@ export async function renderAdmin(container, { refreshState }) {
           <button id="admin-test-meme-btn" type="button" class="btn btn-yellow btn-sm">
             HEARD IT!
           </button>
+        </div>
+      </div>
+      <div class="settings-band settings-band--column">
+        <div class="settings-band-header">
+          <div>
+            <div class="settings-band-title">PARTY TIME OVERRIDE</div>
+            <div class="settings-band-desc">
+              Simulate the Friday night clock universally across Lineup and BPM for testing. Turn off to use real time.
+            </div>
+          </div>
+          <label class="td-switch" aria-label="Toggle universal party time override">
+            <input id="admin-party-time-toggle" type="checkbox" ${overrideEnabled ? 'checked' : ''} />
+            <span class="td-switch-track"></span>
+          </label>
+        </div>
+        <div id="admin-party-time-controls" class="party-time-controls" ${overrideEnabled ? '' : 'hidden'}>
+          <div class="party-time-readout-row">
+            <div id="admin-party-time-readout" class="party-time-readout font-mono">
+              ${escapeHtml(formatOverrideReadout(sliderVal))}
+            </div>
+            <select
+              id="admin-party-time-slot-select"
+              class="field-select party-time-slot-select"
+              aria-label="Jump to lineup set"
+            >
+              <option value="">Jump to set...</option>
+              ${quickJumpOptions
+                .map(
+                  (opt) =>
+                    `<option value="${opt.offsetMin}" ${opt.offsetMin === sliderVal ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <input
+            id="admin-party-time-slider"
+            class="preview-slider"
+            type="range"
+            min="0"
+            max="${PARTY_TOTAL_MINUTES}"
+            step="5"
+            value="${sliderVal}"
+            aria-label="Simulated party time from 20:00 to 07:00"
+          />
+          <div class="party-time-slider-labels font-mono">
+            <span>20:00</span>
+            <span id="admin-party-time-clock" style="color:var(--yellow);font-weight:700;">${escapeHtml(formatOffsetToClock(sliderVal))}</span>
+            <span>07:00</span>
+          </div>
         </div>
       </div>
     </div>
@@ -541,6 +625,111 @@ export async function renderAdmin(container, { refreshState }) {
       pickedByCount: 1,
       memeUrl: selectedMemeUrl,
     });
+  });
+
+  const partyTimeToggle = container.querySelector('#admin-party-time-toggle');
+  const partyTimeControls = container.querySelector('#admin-party-time-controls');
+  const partyTimeReadout = container.querySelector('#admin-party-time-readout');
+  const partyTimeClock = container.querySelector('#admin-party-time-clock');
+  const partyTimeSlider = container.querySelector('#admin-party-time-slider');
+  const partyTimeSelect = container.querySelector('#admin-party-time-slot-select');
+
+  const renderPartyTimeReadout = (offsetMin) => {
+    if (partyTimeReadout) {
+      partyTimeReadout.textContent = formatOverrideReadout(offsetMin);
+    }
+    if (partyTimeClock) {
+      partyTimeClock.textContent = formatOffsetToClock(offsetMin);
+    }
+    if (partyTimeSlider) {
+      partyTimeSlider.value = String(offsetMin);
+    }
+    if (partyTimeSelect) {
+      const targetVal = String(offsetMin);
+      const hasMatch = Array.from(partyTimeSelect.options || []).some(
+        (opt) => opt.value === targetVal
+      );
+      partyTimeSelect.value = hasMatch ? targetVal : '';
+    }
+  };
+
+  const commitPartyTimeOverride = async (nextValue) => {
+    const updated = await apiFetch('/api/admin/settings', {
+      method: 'PUT',
+      body: { partyTimeOverrideMin: nextValue },
+    });
+    store.setState({
+      eventConfig: {
+        ...store.state.eventConfig,
+        partyTimeOverrideMin: updated.partyTimeOverrideMin,
+      },
+      timetable: null,
+    });
+    store.saveSnapshot();
+    await refreshState();
+    if (Number.isInteger(updated.partyTimeOverrideMin)) {
+      const resolved = resolvePartyTime({
+        eventDate: store.state.eventConfig?.eventDate,
+        eventTimezone: store.state.eventConfig?.eventTimezone || 'Europe/Amsterdam',
+        partyTimeOverrideMin: updated.partyTimeOverrideMin,
+        slots,
+      });
+      showToastNotice(
+        `PARTY TIME OVERRIDE: ${resolved.clock} (${resolved.artistName})`
+      );
+    } else {
+      showToastNotice('PARTY TIME OVERRIDE OFF — LIVE CLOCK ACTIVE');
+    }
+  };
+
+  partyTimeToggle?.addEventListener('change', async (e) => {
+    const enabled = e.target.checked;
+    if (partyTimeControls) {
+      partyTimeControls.hidden = !enabled;
+    }
+    if (enabled) {
+      renderPartyTimeReadout(lastOverrideMin);
+    }
+    try {
+      await commitPartyTimeOverride(enabled ? lastOverrideMin : null);
+    } catch (err) {
+      e.target.checked = !enabled;
+      if (partyTimeControls) {
+        partyTimeControls.hidden = enabled;
+      }
+      alert(err.message || 'Could not update party time override');
+    }
+  });
+
+  partyTimeSlider?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (!Number.isInteger(val)) return;
+    lastOverrideMin = val;
+    renderPartyTimeReadout(val);
+  });
+
+  partyTimeSlider?.addEventListener('change', async (e) => {
+    const val = Number(e.target.value);
+    if (!Number.isInteger(val)) return;
+    lastOverrideMin = val;
+    try {
+      await commitPartyTimeOverride(val);
+    } catch (err) {
+      alert(err.message || 'Could not update party time override');
+    }
+  });
+
+  partyTimeSelect?.addEventListener('change', async (e) => {
+    if (e.target.value === '') return;
+    const val = Number(e.target.value);
+    if (!Number.isInteger(val)) return;
+    lastOverrideMin = val;
+    renderPartyTimeReadout(val);
+    try {
+      await commitPartyTimeOverride(val);
+    } catch (err) {
+      alert(err.message || 'Could not update party time override');
+    }
   });
 
   container.querySelector('#admin-event-form')?.addEventListener('submit', async (e) => {

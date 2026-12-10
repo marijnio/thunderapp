@@ -120,7 +120,12 @@ export function createApp(configOverrides = {}) {
     })
   );
   app.use('/api/admin', createAdminRouter(db, config, authMiddleware));
-  app.use('/api', createGameRouter(db, config, authMiddleware));
+  app.use(
+    '/api',
+    createGameRouter(db, config, authMiddleware, {
+      nowFn: configOverrides.nowFn,
+    })
+  );
 
   app.get('/memes/:filename', authMiddleware.requireAuth, (req, res) => {
     const filePath = resolveMemePath(config.memesDir, req.params.filename);

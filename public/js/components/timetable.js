@@ -1,10 +1,9 @@
 import { apiFetch } from '../api.js';
+import { PARTY_TOTAL_MINUTES, resolvePartyTime } from '../partyTime.js';
 import { store } from '../state.js';
 import {
-  addDaysYmd,
   escapeHtml,
   getTrackPoints,
-  getZonedParts,
   safeExternalUrl,
 } from '../utils.js';
 import {
@@ -14,12 +13,11 @@ import {
 } from './spotifyPlayer.js';
 
 const PX_PER_MIN = 2.0;
-const TOTAL_MINUTES = 660; // 20:00 -> 07:00
+const TOTAL_MINUTES = PARTY_TOTAL_MINUTES; // 20:00 -> 07:00
 const TIMELINE_HEIGHT = TOTAL_MINUTES * PX_PER_MIN;
 
-let previewEnabled = false;
-let previewOffsetMin = 315; // 01:15 default preview position
 let tickInterval = null;
+let activeContainer = null;
 
 function formatOffsetToClock(offsetMin) {
   const clamped = Math.max(0, Math.min(TOTAL_MINUTES, Math.round(offsetMin)));
@@ -27,64 +25,6 @@ function formatOffsetToClock(offsetMin) {
   const hh = String(Math.floor(totalMinutesFromMidnight / 60)).padStart(2, '0');
   const mm = String(totalMinutesFromMidnight % 60).padStart(2, '0');
   return `${hh}:${mm}`;
-}
-
-function computeLiveEventStatus(eventDate, eventTimezone) {
-  const nowMs = Date.now() + (store.state.serverTimeOffsetMs || 0);
-  const zoned = getZonedParts(nowMs, eventTimezone);
-
-  if (!eventDate) {
-    return { mode: 'unknown', offsetMin: null, clock: `${String(zoned.hour).padStart(2, '0')}:${String(zoned.minute).padStart(2, '0')}` };
-  }
-
-  const nextDay = addDaysYmd(eventDate, 1);
-
-  if (zoned.dateStr === eventDate) {
-    if (zoned.hour >= 20) {
-      const offset = (zoned.hour - 20) * 60 + zoned.minute;
-      return {
-        mode: 'live',
-        offsetMin: offset,
-        clock: formatOffsetToClock(offset),
-      };
-    }
-    return {
-      mode: 'before',
-      offsetMin: null,
-      clock: `${String(zoned.hour).padStart(2, '0')}:${String(zoned.minute).padStart(2, '0')}`,
-    };
-  }
-
-  if (zoned.dateStr === nextDay) {
-    const minsAfterMidnight = zoned.hour * 60 + zoned.minute;
-    if (minsAfterMidnight <= 7 * 60) {
-      const offset = 240 + minsAfterMidnight;
-      return {
-        mode: 'live',
-        offsetMin: offset,
-        clock: formatOffsetToClock(offset),
-      };
-    }
-    return {
-      mode: 'after',
-      offsetMin: TOTAL_MINUTES,
-      clock: `${String(zoned.hour).padStart(2, '0')}:${String(zoned.minute).padStart(2, '0')}`,
-    };
-  }
-
-  if (zoned.dateStr < eventDate) {
-    return {
-      mode: 'before',
-      offsetMin: null,
-      clock: `${String(zoned.hour).padStart(2, '0')}:${String(zoned.minute).padStart(2, '0')}`,
-    };
-  }
-
-  return {
-    mode: 'after',
-    offsetMin: TOTAL_MINUTES,
-    clock: `${String(zoned.hour).padStart(2, '0')}:${String(zoned.minute).padStart(2, '0')}`,
-  };
 }
 
 function openSlotPicksModal(slot) {
@@ -209,33 +149,41 @@ function findGaps(slots) {
 }
 
 function drawTimetable(container, data) {
-  const { slots, eventDate, eventTimezone } = data;
-  const liveStatus = computeLiveEventStatus(eventDate, eventTimezone);
+  const { slots } = data;
+  const eventDate = store.state.eventConfig?.eventDate ?? data.eventDate;
+  const eventTimezone =
+    store.state.eventConfig?.eventTimezone ?? data.eventTimezone;
+  const partyTimeOverrideMin =
+    store.state.eventConfig?.partyTimeOverrideMin !== undefined
+      ? store.state.eventConfig.partyTimeOverrideMin
+      : data.partyTimeOverrideMin ?? null;
 
-  const activeOffsetMin = previewEnabled
-    ? previewOffsetMin
-    : liveStatus.offsetMin;
-  const activeClock = previewEnabled
-    ? formatOffsetToClock(previewOffsetMin)
-    : liveStatus.clock;
+  const partyTime = resolvePartyTime({
+    eventDate,
+    eventTimezone,
+    partyTimeOverrideMin,
+    nowMs: Date.now() + (store.state.serverTimeOffsetMs || 0),
+    slots,
+  });
 
-  let currentSlot = null;
-  if (activeOffsetMin !== null) {
-    currentSlot = slots.find(
-      (s) => activeOffsetMin >= s.startOffsetMin && activeOffsetMin < s.endOffsetMin
-    );
-  }
+  const activeOffsetMin = partyTime.offsetMin;
+  const activeClock = partyTime.clock;
+  const currentSlot = partyTime.currentSlot;
 
   let headlineText = 'STARTS AT 20:00';
-  if (previewEnabled) {
-    headlineText = currentSlot
-      ? `PREVIEW ${activeClock} — LIVE: ${currentSlot.artist}`
-      : `PREVIEW ${activeClock} — CHANGEOVER`;
-  } else if (liveStatus.mode === 'live') {
+  if (partyTime.isOverride) {
+    if (currentSlot) {
+      headlineText = `TEST TIME ${activeClock} — LIVE: ${currentSlot.artist}`;
+    } else if (partyTime.mode === 'after') {
+      headlineText = `TEST TIME ${activeClock} — FRIDAY ORDER COMPLETE`;
+    } else {
+      headlineText = `TEST TIME ${activeClock} — CHANGEOVER`;
+    }
+  } else if (partyTime.mode === 'live') {
     headlineText = currentSlot
       ? `LIVE NOW: ${currentSlot.artist}`
       : `LIVE ${activeClock} — CHANGEOVER`;
-  } else if (liveStatus.mode === 'after') {
+  } else if (partyTime.mode === 'after') {
     headlineText = 'FRIDAY ORDER COMPLETE';
   } else if (eventDate) {
     headlineText = `STARTS ${eventDate} AT 20:00`;
@@ -265,8 +213,8 @@ function drawTimetable(container, data) {
           </div>
           <div style="font-size:12px;color:var(--muted);">
             ${
-              previewEnabled
-                ? 'Time scrubber active for pre-event testing'
+              partyTime.isOverride
+                ? 'Admin party time override active · 20:00 — 07:00'
                 : eventDate
                   ? `Event night: ${escapeHtml(eventDate)} · 20:00 — 07:00`
                   : '20:00 — 07:00'
@@ -276,39 +224,6 @@ function drawTimetable(container, data) {
         ${
           activeOffsetMin !== null
             ? `<button id="jump-to-now-btn" type="button" class="btn btn-yellow btn-sm">JUMP TO NOW</button>`
-            : ''
-        }
-      </div>
-
-      <div class="preview-panel">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-          <span style="font-size:12px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:0.05em;">
-            Preview Night Time
-          </span>
-          <label class="td-switch" aria-label="Toggle preview time scrubber">
-            <input id="preview-time-toggle" type="checkbox" ${previewEnabled ? 'checked' : ''} />
-            <span class="td-switch-track"></span>
-          </label>
-        </div>
-        ${
-          previewEnabled
-            ? `
-          <input
-            id="preview-time-slider"
-            class="preview-slider"
-            type="range"
-            min="0"
-            max="${TOTAL_MINUTES}"
-            step="5"
-            value="${previewOffsetMin}"
-            aria-label="Preview time from 20:00 to 07:00"
-          />
-          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--muted);">
-            <span>20:00</span>
-            <span style="color:var(--yellow);font-weight:700;">${escapeHtml(formatOffsetToClock(previewOffsetMin))}</span>
-            <span>07:00</span>
-          </div>
-        `
             : ''
         }
       </div>
@@ -418,22 +333,6 @@ function drawTimetable(container, data) {
     </div>
   `;
 
-  container.querySelector('#preview-time-toggle')?.addEventListener('change', (e) => {
-    previewEnabled = e.target.checked;
-    drawTimetable(container, data);
-  });
-
-  const slider = container.querySelector('#preview-time-slider');
-  if (slider) {
-    slider.addEventListener('input', (e) => {
-      previewOffsetMin = Number(e.target.value);
-      drawTimetable(container, data);
-      // Restore focus to slider after re-render so continuous dragging keeps working smoothly
-      const nextSlider = container.querySelector('#preview-time-slider');
-      nextSlider?.focus();
-    });
-  }
-
   container.querySelector('#jump-to-now-btn')?.addEventListener('click', () => {
     const line = container.querySelector('#timeline-now-line');
     line?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -453,10 +352,22 @@ export function stopTimetableClock() {
     clearInterval(tickInterval);
     tickInterval = null;
   }
+  activeContainer = null;
+}
+
+export function updateTimetableView() {
+  if (
+    activeContainer &&
+    store.state.activeTab === 'timetable' &&
+    store.state.timetable
+  ) {
+    drawTimetable(activeContainer, store.state.timetable);
+  }
 }
 
 export async function renderTimetable(container) {
   stopTimetableClock();
+  activeContainer = container;
 
   if (store.state.timetable) {
     drawTimetable(container, store.state.timetable);
@@ -471,19 +382,35 @@ export async function renderTimetable(container) {
 
   try {
     const fresh = await apiFetch('/api/timetable');
-    store.setState({ timetable: fresh });
+    store.setState({
+      timetable: fresh,
+      eventConfig: {
+        ...store.state.eventConfig,
+        eventDate: fresh.eventDate ?? store.state.eventConfig?.eventDate,
+        eventTimezone:
+          fresh.eventTimezone ?? store.state.eventConfig?.eventTimezone,
+        partyTimeOverrideMin:
+          fresh.partyTimeOverrideMin !== undefined
+            ? fresh.partyTimeOverrideMin
+            : store.state.eventConfig?.partyTimeOverrideMin ?? null,
+      },
+    });
     store.saveSnapshot();
-    if (store.state.activeTab === 'timetable') {
+    if (store.state.activeTab === 'timetable' && activeContainer === container) {
       drawTimetable(container, fresh);
     }
   } catch (err) {
-    if (!store.state.timetable) {
+    if (!store.state.timetable && activeContainer === container) {
       container.innerHTML = `<div class="form-error">${escapeHtml(err.message || 'Could not load timetable')}</div>`;
     }
   }
 
   tickInterval = setInterval(() => {
-    if (store.state.activeTab === 'timetable' && store.state.timetable && !previewEnabled) {
+    if (
+      activeContainer === container &&
+      store.state.activeTab === 'timetable' &&
+      store.state.timetable
+    ) {
       drawTimetable(container, store.state.timetable);
     }
   }, 15000);

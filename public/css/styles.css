@@ -336,6 +336,11 @@ a {
   position: relative;
 }
 
+.icon-circle-btn--admin.active {
+  background: var(--yellow);
+  color: #000000;
+}
+
 .icon-circle-btn:disabled {
   opacity: 0.72;
   cursor: wait;
@@ -358,6 +363,28 @@ a {
   background: var(--yellow);
   border: 2px solid #000000;
   box-shadow: 0 0 8px rgba(245, 230, 0, 0.7);
+}
+
+@media (max-width: 400px) {
+  .top-header-inner {
+    padding-left: 10px;
+    padding-right: 10px;
+    gap: 6px;
+  }
+
+  .header-right {
+    gap: 6px;
+  }
+
+  .user-pill--btn {
+    max-width: 100%;
+  }
+
+  .icon-circle-btn {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
 }
 
 @keyframes spin {
@@ -1792,6 +1819,65 @@ a {
   flex-wrap: wrap;
 }
 
+.settings-band--column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.settings-band-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.party-time-controls {
+  border-top: 1px solid #303038;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.party-time-readout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.party-time-readout {
+  flex: 1 1 180px;
+  min-height: 40px;
+  padding: 8px 10px;
+  background: #000000;
+  border: 1px solid #35353d;
+  border-left: 4px solid var(--yellow);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--yellow);
+  display: flex;
+  align-items: center;
+}
+
+.party-time-slot-select {
+  width: auto;
+  min-width: 170px;
+  flex: 1 1 170px;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.party-time-slider-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .settings-band-control {
   display: flex;
   align-items: center;
@@ -2457,4 +2543,337 @@ body.has-spotify-player .modal-backdrop {
   text-transform: uppercase;
   text-align: right;
   color: var(--text);
+}
+
+/* ---------- BPM Meter & Crew Log ---------- */
+.bpm-context-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.bpm-context-card--live {
+  border-color: rgba(245, 230, 0, 0.45);
+  border-left: 5px solid var(--yellow);
+}
+
+.bpm-context-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.bpm-context-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bpm-context-clock {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--yellow);
+}
+
+.bpm-context-artist {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.bpm-context-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bpm-meter-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  padding: 18px 14px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.bpm-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.bpm-readout-num {
+  font-family: var(--font-mono);
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--yellow);
+}
+
+.bpm-readout-num.is-out-of-range {
+  color: var(--danger);
+}
+
+.bpm-readout-unit {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.bpm-beat-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bpm-beat-dot {
+  width: 12px;
+  height: 12px;
+  background: #222228;
+  border: 1px solid #3c3c46;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.1s ease;
+}
+
+.bpm-beat-dot.is-active {
+  background: rgba(245, 230, 0, 0.55);
+  border-color: var(--yellow);
+  transform: scale(1.1);
+}
+
+.bpm-beat-dot.is-locked {
+  background: var(--yellow);
+  border-color: var(--yellow);
+}
+
+.bpm-status-line {
+  margin-top: 10px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bpm-status-line.is-ready {
+  color: var(--yellow);
+}
+
+.bpm-status-line.is-error {
+  color: var(--danger);
+}
+
+.bpm-tap-pad {
+  width: 100%;
+  min-height: 124px;
+  padding: 18px 14px;
+  background: #09090b;
+  border: 2px solid var(--yellow);
+  color: var(--yellow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.08s ease, color 0.08s ease, transform 0.08s ease;
+}
+
+.bpm-tap-pad:active,
+.bpm-tap-pad.is-pulsing {
+  background: var(--yellow);
+  color: #000000;
+  transform: scale(0.985);
+}
+
+.bpm-tap-pad-title {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.bpm-tap-pad-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  opacity: 0.78;
+}
+
+.bpm-actions-row {
+  width: 100%;
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+}
+
+.bpm-peak-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--surface-1);
+  border: 1px solid #35353d;
+  border-left: 4px solid var(--yellow);
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.bpm-peak-artist {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.bpm-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bpm-log-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bpm-log-card--me {
+  border-left: 4px solid var(--yellow);
+}
+
+.bpm-log-value {
+  min-width: 68px;
+  padding: 6px 8px;
+  background: #000000;
+  border: 1px solid rgba(245, 230, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bpm-log-num {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--yellow);
+  font-variant-numeric: tabular-nums;
+}
+
+.bpm-log-unit {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.bpm-log-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bpm-log-artist-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bpm-log-artist {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.bpm-log-slot-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bpm-log-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bpm-log-user {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bpm-log-time,
+.bpm-log-taps {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bpm-delete-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid #35353d;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 13px;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.bpm-delete-btn:hover,
+.bpm-delete-btn:focus-visible {
+  background: var(--danger-dim);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bpm-tap-pad,
+  .bpm-beat-dot {
+    transition: none;
+  }
 }

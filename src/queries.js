@@ -237,3 +237,55 @@ export function listMapMarkers(db) {
     updatedAt: row.updatedAt,
   }));
 }
+
+export function listBpmLogs(db, limit = 100) {
+  const rows = db
+    .prepare(
+      `SELECT
+         b.id,
+         b.user_id AS userId,
+         u.username,
+         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
+         u.avatar_file AS avatarFile,
+         b.bpm,
+         b.tap_count AS tapCount,
+         b.slot_id AS slotId,
+         b.artist_name AS artistName,
+         b.slot_start_time AS slotStartTime,
+         b.slot_end_time AS slotEndTime,
+         s.start_offset_min AS slotStartOffsetMin,
+         s.end_offset_min AS slotEndOffsetMin,
+         b.party_clock AS partyClock,
+         b.party_offset_min AS partyOffsetMin,
+         b.is_simulated_time AS isSimulatedTime,
+         b.created_at AS createdAt
+       FROM bpm_logs b
+       JOIN users u ON u.id = b.user_id
+       LEFT JOIN timetable_slots s ON s.id = b.slot_id
+       ORDER BY b.id DESC
+       LIMIT ?`
+    )
+    .all(limit);
+
+  return rows.map((row) => ({
+    id: row.id,
+    userId: row.userId,
+    username: row.username,
+    displayName: row.displayName,
+    avatarUrl: avatarUrlFromFile(row.avatarFile),
+    bpm: row.bpm,
+    tapCount: row.tapCount ?? null,
+    slotId: row.slotId ?? null,
+    artistName: row.artistName,
+    slotStartTime: row.slotStartTime,
+    slotEndTime: row.slotEndTime,
+    isShow: Boolean(
+      row.artistName === '???' ||
+        (row.slotStartOffsetMin === 360 && row.slotEndOffsetMin === 390)
+    ),
+    partyClock: row.partyClock,
+    partyOffsetMin: row.partyOffsetMin ?? null,
+    isSimulatedTime: Boolean(row.isSimulatedTime),
+    createdAt: row.createdAt,
+  }));
+}

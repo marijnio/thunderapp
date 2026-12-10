@@ -16,6 +16,7 @@ import {
 } from './cacheRefresh.js';
 import { renderAdmin } from './components/admin.js';
 import { openAvatarModal, renderAvatar } from './components/avatar.js';
+import { renderBpm, stopBpm, updateBpmLiveView } from './components/bpm.js';
 import { renderLeaderboard } from './components/leaderboard.js';
 import { renderLogin } from './components/login.js';
 import { renderMyTracks } from './components/myTracks.js';
@@ -35,7 +36,11 @@ import {
   setupPullToRefresh,
 } from './components/pullToRefresh.js';
 import { closeSpotifyPlayer } from './components/spotifyPlayer.js';
-import { renderTimetable, stopTimetableClock } from './components/timetable.js';
+import {
+  renderTimetable,
+  stopTimetableClock,
+  updateTimetableView,
+} from './components/timetable.js';
 import { store } from './state.js';
 import { escapeHtml, getTrackPoints } from './utils.js';
 
@@ -78,6 +83,7 @@ function getRestoredTab(isAdmin) {
     'leaderboard',
     'timetable',
     'floorplan',
+    'bpm',
     ...(isAdmin ? ['admin'] : []),
   ];
   try {
@@ -103,7 +109,8 @@ const ICONS = {
   leaderboard: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>`,
   timetable: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><rect x="3" y="4" width="18" height="18"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 18h8"/></svg>`,
   floorplan: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`,
-  admin: `<svg width="22" height="22" viewBox="-0.5 -0.5 25 25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  bpm: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"><polyline points="2 12 6 12 9 4 13 20 16 12 22 12"/></svg>`,
+  admin: `<svg width="18" height="18" viewBox="-0.5 -0.5 25 25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
   cacheRefresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></svg>`,
   logout: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
 };
@@ -176,7 +183,9 @@ async function pollState() {
       draftLocked: Boolean(data.draftLocked),
       liveMode: Boolean(data.liveMode),
       maxTracks: data.maxTracks || 10,
-      eventConfig: data.eventConfig || store.state.eventConfig,
+      eventConfig: data.eventConfig
+        ? { ...store.state.eventConfig, ...data.eventConfig }
+        : store.state.eventConfig,
       serverTimeOffsetMs:
         new Date(data.serverTime).getTime() - Date.now(),
       leaderboard,
@@ -187,6 +196,9 @@ async function pollState() {
       mapMarkers: Array.isArray(data.mapMarkers)
         ? data.mapMarkers
         : store.state.mapMarkers,
+      bpmLogs: Array.isArray(data.bpmLogs)
+        ? data.bpmLogs
+        : store.state.bpmLogs,
       latestEventId: data.latestEventId ?? store.state.latestEventId,
       trackMode: nextTrackMode,
       lastSyncAt: new Date().toISOString(),
@@ -318,6 +330,8 @@ async function refreshAppData({ allowReload = true } = {}) {
           await renderCurrentTab();
         } else if (store.state.activeTab === 'floorplan') {
           updateFloorplanMarkers();
+        } else if (store.state.activeTab === 'bpm') {
+          updateBpmLiveView();
         }
       }
 
@@ -373,7 +387,7 @@ function renderShell(state) {
     { id: 'leaderboard', label: 'BOARD', icon: ICONS.leaderboard },
     { id: 'timetable', label: 'LINEUP', icon: ICONS.timetable },
     { id: 'floorplan', label: 'MAP', icon: ICONS.floorplan },
-    ...(isAdmin ? [{ id: 'admin', label: 'ADMIN', icon: ICONS.admin }] : []),
+    { id: 'bpm', label: 'BPM', icon: ICONS.bpm },
   ];
 
   const myScore = state.myTracks
@@ -411,6 +425,23 @@ function renderShell(state) {
               <img src="/img/td-logo.png" alt="Thunderapp" class="header-logo" />
             </div>
             <div class="header-right">
+              ${
+                isAdmin
+                  ? `
+                <button
+                  id="header-admin-btn"
+                  type="button"
+                  class="icon-circle-btn icon-circle-btn--admin ${state.activeTab === 'admin' ? 'active' : ''}"
+                  data-tab="admin"
+                  aria-label="Admin panel"
+                  title="Admin panel"
+                  aria-current="${state.activeTab === 'admin' ? 'page' : 'false'}"
+                >
+                  ${ICONS.admin}
+                </button>
+              `
+                  : ''
+              }
               <button id="header-cache-refresh-btn" type="button" class="icon-circle-btn icon-circle-btn--refresh ${hasNewAppVersion() ? 'has-update' : ''}" aria-label="${hasNewAppVersion() ? 'Update available — clear cache and reload' : 'Clear cache and reload'}" title="${hasNewAppVersion() ? 'Update available — clear cache and reload' : 'Clear cache and reload'}">
                 ${ICONS.cacheRefresh}
               </button>
@@ -464,6 +495,7 @@ function renderShell(state) {
         if (nextTab === store.state.activeTab) return;
         stopTimetableClock();
         stopFloorplan();
+        stopBpm();
         saveActiveTab(nextTab);
         store.setState({ activeTab: nextTab });
       });
@@ -488,6 +520,7 @@ function renderShell(state) {
       stopPullToRefresh();
       stopTimetableClock();
       stopFloorplan();
+      stopBpm();
       closeSpotifyPlayer();
       dismissUndoToast();
       dismissStatusToast();
@@ -556,6 +589,10 @@ function renderShell(state) {
     renderCurrentTab();
   } else if (state.activeTab === 'floorplan') {
     updateFloorplanMarkers();
+  } else if (state.activeTab === 'bpm') {
+    updateBpmLiveView();
+  } else if (state.activeTab === 'timetable') {
+    updateTimetableView();
   }
 }
 
@@ -579,6 +616,8 @@ function renderCurrentTab() {
           },
         }),
     });
+  } else if (tab === 'bpm') {
+    return renderBpm(main);
   } else if (tab === 'admin' && store.state.user?.role === 'admin') {
     return renderAdmin(main, { refreshState: pollState });
   }
@@ -617,6 +656,7 @@ async function init() {
     stopPullToRefresh();
     stopTimetableClock();
     stopFloorplan();
+    stopBpm();
     closeSpotifyPlayer();
     dismissUndoToast();
     dismissStatusToast();

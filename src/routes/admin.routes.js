@@ -3,9 +3,12 @@ import { deleteUserSessions, hashPassword } from '../auth.js';
 import { avatarUrlFromFile, deleteAvatarFile } from '../avatars.js';
 import {
   getMaxTracks,
+  getPartyTimeOverrideMin,
   getSetting,
   MAX_MAX_TRACKS,
   MIN_MAX_TRACKS,
+  PARTY_TOTAL_MINUTES,
+  setPartyTimeOverrideMin,
   setSetting,
 } from '../db.js';
 import { buildLeaderboard, buildPickMap, enrichTracks } from '../queries.js';
@@ -242,6 +245,35 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       nextMaxTracks = parsedMax;
     }
 
+    let nextPartyTimeOverrideMin;
+    if (body.partyTimeOverrideMin !== undefined) {
+      if (
+        body.partyTimeOverrideMin === null ||
+        body.partyTimeOverrideMin === ''
+      ) {
+        nextPartyTimeOverrideMin = null;
+      } else {
+        const isValidType =
+          typeof body.partyTimeOverrideMin === 'number' ||
+          (typeof body.partyTimeOverrideMin === 'string' &&
+            /^\d+$/.test(body.partyTimeOverrideMin.trim()));
+        const parsedOverride = isValidType
+          ? Number(body.partyTimeOverrideMin)
+          : NaN;
+        if (
+          !Number.isInteger(parsedOverride) ||
+          parsedOverride < 0 ||
+          parsedOverride > PARTY_TOTAL_MINUTES
+        ) {
+          return res.status(400).json({
+            error:
+              'Party time override must be a whole number between 0 and 660 (20:00 to 07:00) or null',
+          });
+        }
+        nextPartyTimeOverrideMin = parsedOverride;
+      }
+    }
+
     if (typeof body.draftLocked === 'boolean') {
       setSetting(db, 'draft_locked', body.draftLocked ? '1' : '0');
     }
@@ -262,12 +294,17 @@ export function createAdminRouter(db, config, { requireAuth, requireAdmin }) {
       setSetting(db, 'max_tracks', String(nextMaxTracks));
     }
 
+    if (nextPartyTimeOverrideMin !== undefined) {
+      setPartyTimeOverrideMin(db, nextPartyTimeOverrideMin);
+    }
+
     return res.json({
       draftLocked: getSetting(db, 'draft_locked', '0') === '1',
       liveMode: getSetting(db, 'live_mode', '0') === '1',
       maxTracks: getMaxTracks(db),
       eventDate: getSetting(db, 'event_date', config.eventDate),
       eventTimezone: getSetting(db, 'event_timezone', config.eventTimezone),
+      partyTimeOverrideMin: getPartyTimeOverrideMin(db),
     });
   });
 
