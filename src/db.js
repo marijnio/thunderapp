@@ -98,12 +98,24 @@ export function initDb(dbPath) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS set_ratings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slot_id INTEGER NOT NULL REFERENCES timetable_slots(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 10),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(slot_id, user_id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_tracks_user ON tracks(user_id);
     CREATE INDEX IF NOT EXISTS idx_tracks_key ON tracks(track_key);
     CREATE INDEX IF NOT EXISTS idx_score_events_id ON score_events(id);
     CREATE INDEX IF NOT EXISTS idx_bpm_logs_created ON bpm_logs(id DESC);
+    CREATE INDEX IF NOT EXISTS idx_set_ratings_slot ON set_ratings(slot_id);
+    CREATE INDEX IF NOT EXISTS idx_set_ratings_user ON set_ratings(user_id);
   `);
 
   const trackColumns = new Set(
@@ -187,6 +199,8 @@ export const MAX_MAX_TRACKS = 100;
 export const PARTY_TOTAL_MINUTES = 660;
 export const MIN_BPM = 40;
 export const MAX_BPM = 400;
+export const MIN_SET_RATING = 1;
+export const MAX_SET_RATING = 10;
 
 export function getSetting(db, key, fallback = null) {
   const row = db

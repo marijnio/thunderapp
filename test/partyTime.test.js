@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   formatOffsetToClock as formatClientClock,
+  getSlotStatus as getClientSlotStatus,
+  isSlotDone as isClientSlotDone,
   resolvePartyTime as resolveClientPartyTime,
 } from '../public/js/partyTime.js';
 import {
   formatOffsetToClock as formatServerClock,
+  getSlotStatus as getServerSlotStatus,
+  isSlotDone as isServerSlotDone,
   resolvePartyTime as resolveServerPartyTime,
 } from '../src/partyTime.js';
 import { FRIDAY_ORDER_SLOTS } from '../src/seed.js';
@@ -243,4 +247,87 @@ test('resolvePartyTime applies universal partyTimeOverrideMin including 0, chang
       slotId: null,
     }
   );
+});
+
+test('getSlotStatus and isSlotDone agree across pre-party, boundaries, gaps, after-party, unknown date, and override', () => {
+  const assertSameStatus = (slot, partyTime, expectedStatus) => {
+    const serverStatus = getServerSlotStatus(slot, partyTime);
+    const clientStatus = getClientSlotStatus(slot, partyTime);
+    assert.equal(serverStatus, expectedStatus);
+    assert.equal(clientStatus, expectedStatus);
+    assert.equal(isServerSlotDone(slot, partyTime), expectedStatus === 'done');
+    assert.equal(isClientSlotDone(slot, partyTime), expectedStatus === 'done');
+  };
+
+  const base = {
+    eventDate: '2026-12-11',
+    eventTimezone: 'Europe/Amsterdam',
+    partyTimeOverrideMin: null,
+    slots: SLOTS,
+  };
+
+  const slot1 = SLOTS[0]; // PUBLIC DOMAIN 20:00-21:00 (0..60)
+  const slot2 = SLOTS[1]; // PANIC VS. THE DARKRAVER 21:00-22:30 (60..150)
+  const slot5 = SLOTS[4]; // PROMO 00:05-01:00 (245..300)
+  const slot14 = SLOTS[13]; // DROKZ [GABBER SET] 06:30-07:00 (630..660)
+
+  // Pre-party
+  const preParty = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-11T18:59:00.000Z'), // 19:59 CET
+  });
+  assertSameStatus(slot1, preParty, 'upcoming');
+  assertSameStatus(slot14, preParty, 'upcoming');
+
+  // Unknown eventDate
+  const unknown = resolveServerPartyTime({
+    ...base,
+    eventDate: '',
+    nowMs: Date.parse('2026-12-11T21:00:00.000Z'),
+  });
+  assertSameStatus(slot1, unknown, 'upcoming');
+
+  // Exact boundary 21:00 CET (offsetMin 60): slot1 done, slot2 live, slot5 upcoming
+  const at2100 = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-11T20:00:00.000Z'), // 21:00 CET
+  });
+  assertSameStatus(slot1, at2100, 'done');
+  assertSameStatus(slot2, at2100, 'live');
+  assertSameStatus(slot5, at2100, 'upcoming');
+
+  // Changeover gap 00:02 CET (offsetMin 242): slots 1..4 done, slot 5 upcoming
+  const gap = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-11T23:02:00.000Z'),
+  });
+  assertSameStatus(slot2, gap, 'done');
+  assertSameStatus(slot5, gap, 'upcoming');
+
+  // Real post-party 07:00 CET: all slots including DROKZ (630..660) are done
+  const afterReal = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-12T06:00:00.000Z'),
+  });
+  for (const s of SLOTS) {
+    assertSameStatus(s, afterReal, 'done');
+  }
+
+  // Override 660 (07:00): all slots are done; override 0 (20:00): slot1 live, rest upcoming
+  const overrideEnd = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-09T12:00:00.000Z'),
+    partyTimeOverrideMin: 660,
+  });
+  for (const s of SLOTS) {
+    assertSameStatus(s, overrideEnd, 'done');
+  }
+
+  const overrideStart = resolveServerPartyTime({
+    ...base,
+    nowMs: Date.parse('2026-12-09T12:00:00.000Z'),
+    partyTimeOverrideMin: 0,
+  });
+  assertSameStatus(slot1, overrideStart, 'live');
+  assertSameStatus(slot2, overrideStart, 'upcoming');
 });

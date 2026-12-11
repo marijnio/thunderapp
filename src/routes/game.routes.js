@@ -11,15 +11,19 @@ import {
   getPartyTimeOverrideMin,
   getSetting,
   MAX_BPM,
+  MAX_SET_RATING,
   MIN_BPM,
+  MIN_SET_RATING,
 } from '../db.js';
 import { listMemes } from '../memes.js';
-import { resolvePartyTime } from '../partyTime.js';
+import { getSlotStatus, resolvePartyTime } from '../partyTime.js';
 import {
   buildLeaderboard,
   buildPickMap,
+  createEmptyRatingSummary,
   listBpmLogs,
   listMapMarkers,
+  listSetRatingsBySlot,
   listTimetableSlots,
   listUserTracks,
 } from '../queries.js';
@@ -77,6 +81,7 @@ export function createGameRouter(
       leaderboard: buildLeaderboard(db),
       myTracks: listUserTracks(db, req.user.id),
       timetableSlots: listTimetableSlots(db),
+      setRatings: listSetRatingsBySlot(db, req.user.id),
       mapMarkers: listMapMarkers(db),
       bpmLogs: listBpmLogs(db),
       newEvents,
@@ -191,6 +196,8 @@ export function createGameRouter(
       }
     }
 
+    const setRatings = listSetRatingsBySlot(db, req.user.id);
+
     const enrichedSlots = slots.map((slot) => {
       const isShow =
         slot.artist === '???' ||
@@ -230,6 +237,7 @@ export function createGameRouter(
         ...slot,
         isShow,
         matchingPicks,
+        ratingSummary: setRatings[slot.id] || createEmptyRatingSummary(),
       };
     });
 
@@ -244,6 +252,95 @@ export function createGameRouter(
       serverTime: new Date(nowFn()).toISOString(),
       totalMinutes: 660,
       slots: enrichedSlots,
+      setRatings,
+    });
+  });
+
+  router.put('/timetable/slots/:id/rating', (req, res) => {
+    const slotId = Number(req.params.id);
+    if (!Number.isInteger(slotId) || slotId <= 0) {
+      return res.status(400).json({ error: 'Invalid lineup set ID' });
+    }
+
+    const rawRating = req.body?.rating;
+    if (
+      typeof rawRating !== 'number' ||
+      !Number.isInteger(rawRating) ||
+      rawRating < MIN_SET_RATING ||
+      rawRating > MAX_SET_RATING
+    ) {
+      return res.status(400).json({
+        error: 'Rating must be a whole number between 1 and 10',
+      });
+    }
+
+    const slots = listTimetableSlots(db);
+    const slot = slots.find((s) => s.id === slotId);
+    if (!slot) {
+      return res.status(404).json({ error: 'Lineup set not found' });
+    }
+
+    const eventConfig = getEventConfig(db, config);
+    const nowMs = nowFn();
+    const partyTime = resolvePartyTime({
+      eventDate: eventConfig.eventDate,
+      eventTimezone: eventConfig.eventTimezone,
+      partyTimeOverrideMin: eventConfig.partyTimeOverrideMin,
+      nowMs,
+      slots,
+    });
+
+    const slotStatus = getSlotStatus(slot, partyTime);
+    if (slotStatus !== 'done') {
+      const error =
+        slotStatus === 'live'
+          ? `You can rate ${slot.artist} once the set finishes at ${slot.endTime}`
+          : `You can only rate ${slot.artist} after the set is done (${slot.endTime})`;
+      return res.status(403).json({ error });
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    db.prepare(
+      `INSERT INTO set_ratings (slot_id, user_id, rating, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(slot_id, user_id) DO UPDATE SET
+         rating = excluded.rating,
+         updated_at = excluded.updated_at`
+    ).run(slotId, req.user.id, rawRating, nowIso, nowIso);
+
+    const setRatings = listSetRatingsBySlot(db, req.user.id);
+    return res.json({
+      slotId,
+      rating: rawRating,
+      ratingSummary: setRatings[slotId] || createEmptyRatingSummary(),
+      setRatings,
+    });
+  });
+
+  router.delete('/timetable/slots/:id/rating', (req, res) => {
+    const slotId = Number(req.params.id);
+    if (!Number.isInteger(slotId) || slotId <= 0) {
+      return res.status(400).json({ error: 'Invalid lineup set ID' });
+    }
+
+    const slot = db
+      .prepare('SELECT id FROM timetable_slots WHERE id = ?')
+      .get(slotId);
+    if (!slot) {
+      return res.status(404).json({ error: 'Lineup set not found' });
+    }
+
+    db.prepare('DELETE FROM set_ratings WHERE slot_id = ? AND user_id = ?').run(
+      slotId,
+      req.user.id
+    );
+
+    const setRatings = listSetRatingsBySlot(db, req.user.id);
+    return res.json({
+      ok: true,
+      slotId,
+      ratingSummary: setRatings[slotId] || createEmptyRatingSummary(),
+      setRatings,
     });
   });
 

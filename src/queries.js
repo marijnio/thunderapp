@@ -289,3 +289,72 @@ export function listBpmLogs(db, limit = 100) {
     createdAt: row.createdAt,
   }));
 }
+
+export function createEmptyRatingSummary() {
+  return {
+    average: null,
+    count: 0,
+    myRating: null,
+    ratings: [],
+  };
+}
+
+export function listSetRatingsBySlot(db, currentUserId = null) {
+  const slots = listTimetableSlots(db);
+  const result = {};
+  for (const slot of slots) {
+    result[slot.id] = createEmptyRatingSummary();
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT
+         r.id,
+         r.slot_id AS slotId,
+         r.user_id AS userId,
+         r.rating,
+         r.created_at AS createdAt,
+         r.updated_at AS updatedAt,
+         u.username,
+         COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS displayName,
+         u.avatar_file AS avatarFile
+       FROM set_ratings r
+       JOIN users u ON u.id = r.user_id
+       ORDER BY r.rating DESC, r.updated_at DESC, displayName COLLATE NOCASE ASC`
+    )
+    .all();
+
+  const sumsBySlot = new Map();
+  for (const row of rows) {
+    let summary = result[row.slotId];
+    if (!summary) {
+      summary = createEmptyRatingSummary();
+      result[row.slotId] = summary;
+    }
+
+    summary.ratings.push({
+      userId: row.userId,
+      username: row.username,
+      displayName: row.displayName,
+      avatarUrl: avatarUrlFromFile(row.avatarFile),
+      rating: row.rating,
+      updatedAt: row.updatedAt,
+    });
+
+    sumsBySlot.set(row.slotId, (sumsBySlot.get(row.slotId) || 0) + row.rating);
+    if (currentUserId !== null && row.userId === currentUserId) {
+      summary.myRating = row.rating;
+    }
+  }
+
+  for (const [slotId, summary] of Object.entries(result)) {
+    const count = summary.ratings.length;
+    summary.count = count;
+    if (count > 0) {
+      const sum = sumsBySlot.get(Number(slotId)) || 0;
+      summary.average = Math.round((sum / count) * 10) / 10;
+    }
+  }
+
+  return result;
+}

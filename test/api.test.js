@@ -784,6 +784,7 @@ test('initDb migrates legacy tracks, score_events, and track_key edition suffixe
       .map((t) => t.name);
     assert.equal(tables.includes('map_markers'), true);
     assert.equal(tables.includes('bpm_logs'), true);
+    assert.equal(tables.includes('set_ratings'), true);
 
     const t1 = migrated.prepare('SELECT track_key FROM tracks WHERE id = 1').get();
     assert.equal(t1.track_key, 'angerfist::incoming');
@@ -2142,6 +2143,242 @@ test('universal admin partyTimeOverrideMin and BPM meter/log API (create, contex
 
     const missingDel = await admin.del('/api/bpm/999999');
     assert.equal(missingDel.status, 404);
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('set ratings (1-10 stars): time gating after set ends, validation, averages, user-scoped responses, delete, override, and user cascade', async () => {
+  // Start before doors open: 2026-12-11 19:30 CET = 18:30 UTC
+  let currentNowMs = Date.parse('2026-12-11T18:30:00.000Z');
+  const srv = await bootServer({
+    nowFn: () => currentNowMs,
+  });
+
+  try {
+    const unauth = createHttpClient(srv.baseUrl);
+    const admin = createHttpClient(srv.baseUrl);
+    const p1 = createHttpClient(srv.baseUrl);
+    const p2 = createHttpClient(srv.baseUrl);
+
+    // 1. Unauthenticated requests rejected (401)
+    assert.equal(
+      (await unauth.put('/api/timetable/slots/1/rating', { rating: 8 })).status,
+      401
+    );
+    assert.equal(
+      (await unauth.del('/api/timetable/slots/1/rating')).status,
+      401
+    );
+
+    await admin.post('/api/auth/login', {
+      username: 'BossAdmin',
+      password: 'secret-password',
+    });
+    const u1 = await admin.post('/api/admin/users', {
+      username: 'Sander',
+      password: 'pass1',
+      role: 'player',
+    });
+    const u2 = await admin.post('/api/admin/users', {
+      username: 'Lotte',
+      password: 'pass2',
+      role: 'player',
+    });
+    assert.equal(u1.status, 201);
+    assert.equal(u2.status, 201);
+    const sanderId = u1.json.user.id;
+    const lotteId = u2.json.user.id;
+
+    await p1.post('/api/auth/login', { username: 'Sander', password: 'pass1' });
+    await p2.post('/api/auth/login', { username: 'Lotte', password: 'pass2' });
+
+    const ttInitial = await p1.get('/api/timetable');
+    assert.equal(ttInitial.status, 200);
+    assert.equal(ttInitial.json.slots.length, 14);
+    const slot1 = ttInitial.json.slots.find((s) => s.artist === 'PUBLIC DOMAIN');
+    const slot2 = ttInitial.json.slots.find((s) =>
+      s.artist.includes('PANIC VS. THE DARKRAVER')
+    );
+    const showSlot = ttInitial.json.slots.find((s) => s.artist === '???');
+    const drokzSlot = ttInitial.json.slots.find((s) =>
+      s.artist.includes('DROKZ')
+    );
+    assert.ok(slot1 && slot2 && showSlot && drokzSlot);
+    assert.deepEqual(slot1.ratingSummary, {
+      average: null,
+      count: 0,
+      myRating: null,
+      ratings: [],
+    });
+
+    // 2. Invalid slot IDs and nonexistent slot IDs
+    assert.equal(
+      (await p1.put('/api/timetable/slots/abc/rating', { rating: 8 })).status,
+      400
+    );
+    assert.equal(
+      (await p1.put('/api/timetable/slots/0/rating', { rating: 8 })).status,
+      400
+    );
+    assert.equal(
+      (await p1.put('/api/timetable/slots/999999/rating', { rating: 8 })).status,
+      404
+    );
+    assert.equal(
+      (await p1.del('/api/timetable/slots/abc/rating')).status,
+      400
+    );
+    assert.equal(
+      (await p1.del('/api/timetable/slots/999999/rating')).status,
+      404
+    );
+
+    // 3. Invalid ratings (400)
+    for (const badRating of [0, 11, -1, 7.5, '8', null, true, undefined]) {
+      const badRes = await p1.put(`/api/timetable/slots/${slot1.id}/rating`, {
+        rating: badRating,
+      });
+      assert.equal(badRes.status, 400);
+    }
+
+    // 4. Pre-party: upcoming set rejected (403)
+    const prePartyRes = await p1.put(`/api/timetable/slots/${slot1.id}/rating`, {
+      rating: 9,
+    });
+    assert.equal(prePartyRes.status, 403);
+
+    // 5. While slot 1 is LIVE (20:30 CET = 19:30 UTC), rating slot 1 is rejected (403)
+    currentNowMs = Date.parse('2026-12-11T19:30:00.000Z');
+    const liveSlotRes = await p1.put(`/api/timetable/slots/${slot1.id}/rating`, {
+      rating: 9,
+    });
+    assert.equal(liveSlotRes.status, 403);
+    assert.match(liveSlotRes.json.error, /finishes at 21:00/);
+
+    // 6. Exact end boundary 21:00 CET (20:00 UTC): slot 1 unlocks (200), slot 2 is now live (403)
+    currentNowMs = Date.parse('2026-12-11T20:00:00.000Z');
+    const slot2StillLive = await p1.put(`/api/timetable/slots/${slot2.id}/rating`, {
+      rating: 8,
+    });
+    assert.equal(slot2StillLive.status, 403);
+
+    // Update Sander's displayName and avatar to verify live propagation in ratings
+    await p1.put('/api/profile/display-name', { displayName: 'Gabber Sander' });
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const avatarUpload = await p1.putRaw(
+      '/api/profile/avatar',
+      'image/png',
+      pngBytes
+    );
+    assert.equal(avatarUpload.status, 200);
+    const sanderAvatarUrl = avatarUpload.json.avatarUrl;
+
+    // 7. Multi-user rating average + upsert + user-scoped myRating
+    const p1Rate = await p1.put(`/api/timetable/slots/${slot1.id}/rating`, {
+      rating: 8,
+    });
+    assert.equal(p1Rate.status, 200);
+    assert.equal(p1Rate.json.slotId, slot1.id);
+    assert.equal(p1Rate.json.rating, 8);
+    assert.equal(p1Rate.json.ratingSummary.average, 8);
+    assert.equal(p1Rate.json.ratingSummary.count, 1);
+    assert.equal(p1Rate.json.ratingSummary.myRating, 8);
+    assert.equal(p1Rate.json.ratingSummary.ratings[0].displayName, 'Gabber Sander');
+    assert.equal(p1Rate.json.ratingSummary.ratings[0].avatarUrl, sanderAvatarUrl);
+
+    const p2Rate = await p2.put(`/api/timetable/slots/${slot1.id}/rating`, {
+      rating: 9,
+    });
+    assert.equal(p2Rate.status, 200);
+    assert.equal(p2Rate.json.ratingSummary.average, 8.5);
+    assert.equal(p2Rate.json.ratingSummary.count, 2);
+    assert.equal(p2Rate.json.ratingSummary.myRating, 9);
+
+    // Upsert Sander's rating from 8 -> 10 (count stays 2, avg becomes 9.5)
+    const p1Update = await p1.put(`/api/timetable/slots/${slot1.id}/rating`, {
+      rating: 10,
+    });
+    assert.equal(p1Update.status, 200);
+    assert.equal(p1Update.json.ratingSummary.average, 9.5);
+    assert.equal(p1Update.json.ratingSummary.count, 2);
+    assert.equal(p1Update.json.ratingSummary.myRating, 10);
+
+    // Verify user-scoped myRating in GET /api/state and GET /api/timetable
+    const p1State = await p1.get('/api/state');
+    assert.equal(p1State.status, 200);
+    assert.equal(p1State.json.setRatings[slot1.id].average, 9.5);
+    assert.equal(p1State.json.setRatings[slot1.id].myRating, 10);
+
+    const p2State = await p2.get('/api/state');
+    assert.equal(p2State.json.setRatings[slot1.id].average, 9.5);
+    assert.equal(p2State.json.setRatings[slot1.id].myRating, 9);
+
+    const p2Timetable = await p2.get('/api/timetable');
+    const p2TtSlot1 = p2Timetable.json.slots.find((s) => s.id === slot1.id);
+    assert.equal(p2TtSlot1.ratingSummary.average, 9.5);
+    assert.equal(p2TtSlot1.ratingSummary.myRating, 9);
+    assert.equal(p2Timetable.json.setRatings[slot1.id].myRating, 9);
+
+    // 8. DELETE removes only current user's rating and recalculates average
+    const p1Delete = await p1.del(`/api/timetable/slots/${slot1.id}/rating`);
+    assert.equal(p1Delete.status, 200);
+    assert.equal(p1Delete.json.ok, true);
+    assert.equal(p1Delete.json.ratingSummary.average, 9);
+    assert.equal(p1Delete.json.ratingSummary.count, 1);
+    assert.equal(p1Delete.json.ratingSummary.myRating, null);
+    assert.equal(p1Delete.json.ratingSummary.ratings[0].userId, lotteId);
+
+    // Idempotent second delete succeeds without affecting Lotte
+    const p1DeleteAgain = await p1.del(`/api/timetable/slots/${slot1.id}/rating`);
+    assert.equal(p1DeleteAgain.status, 200);
+    assert.equal(p1DeleteAgain.json.ratingSummary.count, 1);
+
+    // 9. Admin universal partyTimeOverrideMin = 660 unlocks all 14 sets (including ??? and DROKZ)
+    const overrideRes = await admin.put('/api/admin/settings', {
+      partyTimeOverrideMin: 660,
+    });
+    assert.equal(overrideRes.status, 200);
+
+    const rateShow = await p1.put(`/api/timetable/slots/${showSlot.id}/rating`, {
+      rating: 10,
+    });
+    assert.equal(rateShow.status, 200);
+    assert.equal(rateShow.json.ratingSummary.average, 10);
+
+    const rateDrokz = await p1.put(`/api/timetable/slots/${drokzSlot.id}/rating`, {
+      rating: 7,
+    });
+    assert.equal(rateDrokz.status, 200);
+    assert.equal(rateDrokz.json.ratingSummary.average, 7);
+
+    // Clearing override at real post-party time (07:00 CET = 06:00 UTC on 2026-12-12) keeps all 14 sets ratable
+    currentNowMs = Date.parse('2026-12-12T06:00:00.000Z');
+    await admin.put('/api/admin/settings', { partyTimeOverrideMin: null });
+
+    const rateDrokzP2 = await p2.put(`/api/timetable/slots/${drokzSlot.id}/rating`, {
+      rating: 9,
+    });
+    assert.equal(rateDrokzP2.status, 200);
+    assert.equal(rateDrokzP2.json.ratingSummary.average, 8);
+    assert.equal(rateDrokzP2.json.ratingSummary.count, 2);
+
+    // 10. Deleting user cascades their ratings and updates averages cleanly
+    const delSander = await admin.del(`/api/admin/users/${sanderId}`);
+    assert.equal(delSander.status, 200);
+
+    const afterCascade = await p2.get('/api/state');
+    assert.equal(afterCascade.json.setRatings[drokzSlot.id].average, 9);
+    assert.equal(afterCascade.json.setRatings[drokzSlot.id].count, 1);
+    assert.deepEqual(afterCascade.json.setRatings[showSlot.id], {
+      average: null,
+      count: 0,
+      myRating: null,
+      ratings: [],
+    });
   } finally {
     await srv.stop();
   }

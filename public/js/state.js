@@ -18,6 +18,9 @@ const initialState = {
   myTracks: [],
   leaderboard: [],
   timetableSlots: [],
+  setRatings: {},
+  timetableView: 'timeline', // 'timeline' | 'ratings'
+  ratingsSort: 'top', // 'top' | 'order'
   memes: [],
   mapMarkers: [],
   bpmLogs: [],
@@ -32,6 +35,7 @@ export const store = {
   state: {
     ...initialState,
     eventConfig: { ...initialState.eventConfig },
+    setRatings: {},
   },
   listeners: new Set(),
 
@@ -58,6 +62,7 @@ export const store = {
         myTracks,
         leaderboard,
         timetableSlots,
+        setRatings,
         timetable,
         memes,
         mapMarkers,
@@ -75,6 +80,7 @@ export const store = {
           myTracks,
           leaderboard,
           timetableSlots,
+          setRatings,
           timetable,
           memes,
           mapMarkers,
@@ -108,6 +114,10 @@ export const store = {
           timetableSlots: Array.isArray(parsed.timetableSlots)
             ? parsed.timetableSlots
             : [],
+          setRatings:
+            parsed.setRatings && typeof parsed.setRatings === 'object'
+              ? parsed.setRatings
+              : {},
           timetable: parsed.timetable || null,
           memes: Array.isArray(parsed.memes) ? parsed.memes : [],
           mapMarkers: Array.isArray(parsed.mapMarkers) ? parsed.mapMarkers : [],
@@ -133,6 +143,7 @@ export const store = {
     this.state = {
       ...initialState,
       eventConfig: { ...initialState.eventConfig },
+      setRatings: {},
     };
     for (const fn of this.listeners) {
       fn(this.state);

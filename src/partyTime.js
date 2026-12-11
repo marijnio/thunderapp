@@ -66,6 +66,19 @@ export function findActiveSlot(slots, offsetMin) {
   );
 }
 
+export function getSlotStatus(slot, partyTime) {
+  if (!slot || !partyTime) return 'upcoming';
+  const offsetMin = partyTime.offsetMin;
+  if (offsetMin === null || offsetMin === undefined) return 'upcoming';
+  if (offsetMin >= slot.endOffsetMin) return 'done';
+  if (offsetMin >= slot.startOffsetMin) return 'live';
+  return 'upcoming';
+}
+
+export function isSlotDone(slot, partyTime) {
+  return getSlotStatus(slot, partyTime) === 'done';
+}
+
 export function resolvePartyTime({
   eventDate,
   eventTimezone = 'Europe/Amsterdam',

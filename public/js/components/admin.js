@@ -315,7 +315,7 @@ export async function renderAdmin(container, { refreshState }) {
           <div>
             <div class="settings-band-title">PARTY TIME OVERRIDE</div>
             <div class="settings-band-desc">
-              Simulate the Friday night clock universally across Lineup and BPM for testing. Turn off to use real time.
+              Simulate the Friday night clock universally across Lineup, Set Ratings, and BPM for testing. Turn off to use real time.
             </div>
           </div>
           <label class="td-switch" aria-label="Toggle universal party time override">

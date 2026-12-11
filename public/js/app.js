@@ -193,6 +193,10 @@ async function pollState() {
       timetableSlots: Array.isArray(data.timetableSlots)
         ? data.timetableSlots
         : store.state.timetableSlots,
+      setRatings:
+        data.setRatings && typeof data.setRatings === 'object'
+          ? data.setRatings
+          : store.state.setRatings,
       mapMarkers: Array.isArray(data.mapMarkers)
         ? data.mapMarkers
         : store.state.mapMarkers,
